@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   ts:
-    uses: hostryhq/.github/.github/workflows/ts-ci.yml@main
+    uses: hostryhq/.github/.github/workflows/ts-ci.yml@1dbdfa1ffbe2100c4515e259c2dbaecaf0894a75 # .github PR #5 head, 2026-12-03
     with:
       package-manager: pnpm
       # ui-kit and client-core are `link:` dependencies (sibling folders): checked out next to this repo, installed and built,
@@ -26,7 +26,7 @@ jobs:
         client-core
 
   gitleaks:
-    uses: hostryhq/.github/.github/workflows/gitleaks.yml@main
+    uses: hostryhq/.github/.github/workflows/gitleaks.yml@1dbdfa1ffbe2100c4515e259c2dbaecaf0894a75 # .github PR #5 head, 2026-12-03
 
   # Single status check for the ruleset: "ci / required".
   required:
