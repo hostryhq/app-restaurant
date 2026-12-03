@@ -16,19 +16,14 @@ permissions:
 
 jobs:
   ts:
-    uses: hostryhq/.github/.github/workflows/ts-ci.yml@feat/phase1-ci
+    uses: hostryhq/.github/.github/workflows/ts-ci.yml@main
     with:
       package-manager: pnpm
-      # ui-kit and client-core are `link:` dependencies (sibling folders): the workflow checks them out next to this repo,
-      # installs and builds them, then installs this repo. The siblings are pinned to the branches this app needs because their
-      # default branch does not hold the Phase 2 work yet:
-      #   ui-kit      feat/phase2-components  (POS, KDS and shift components)
-      #   client-core feat/phase2-integration (tax, catalog, documents, printing and the sync engine, merged; client-core PR 5)
-      # Tests also read client-core's sources for its sync simulator (src/sync/testkit). When those branches reach main,
-      # drop the @refs.
+      # ui-kit and client-core are `link:` dependencies (sibling folders): checked out next to this repo, installed and built,
+      # on this branch's name if the sibling has it, else main. Tests also read client-core's sources (src/sync/testkit).
       sibling-repos: |
-        ui-kit@feat/phase2-components
-        client-core@feat/phase2-integration
+        ui-kit
+        client-core
 
   gitleaks:
     uses: hostryhq/.github/.github/workflows/gitleaks.yml@main
