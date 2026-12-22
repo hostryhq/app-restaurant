@@ -76,21 +76,23 @@ export function Review(props: { checkId: string }): JSX.Element {
             {app.t("review.customer.save")}
           </Button>
         </Show>
-        <Show when={lines().length > 0 && app.can("bill.present")}>
-          <Button variant="secondary" data-testid="present" onClick={doPresent}>
-            {printMode() ? app.t("order.printbill") : app.t("order.present")}
-          </Button>
-        </Show>
-        <Show when={lines().length > 0 && app.can("bill.discount.apply")}>
-          <Button variant="secondary" data-testid="discount" onClick={() => setDiscount(true)}>
-            {app.t("order.discount")}
-          </Button>
-        </Show>
-        <Show when={lines().length > 0 && app.can("bill.finalize")}>
-          <Button variant="primary" size="large" data-testid="pay" onClick={() => app.go({ id: "tender", checkId: props.checkId, exact: false })}>
-            {app.t("order.pay")}
-          </Button>
-        </Show>
+        <div class="app-actions app-review__actions">
+          <Show when={lines().length > 0 && app.can("bill.present")}>
+            <Button variant="secondary" data-testid="present" onClick={doPresent}>
+              {printMode() ? app.t("order.printbill") : app.t("order.present")}
+            </Button>
+          </Show>
+          <Show when={lines().length > 0 && app.can("bill.discount.apply")}>
+            <Button variant="secondary" data-testid="discount" onClick={() => setDiscount(true)}>
+              {app.t("order.discount")}
+            </Button>
+          </Show>
+          <Show when={lines().length > 0 && app.can("bill.finalize")}>
+            <Button variant="primary" size="large" data-testid="pay" onClick={() => app.go({ id: "tender", checkId: props.checkId, exact: false })}>
+              {app.t("order.pay")}
+            </Button>
+          </Show>
+        </div>
       </Show>
       <Button variant="secondary" data-testid="review-open-order" onClick={() => app.go({ id: "order", ...(check()?.seating_id ? { tableId: tableOfSeating(app, check()?.seating_id)?.id as string } : {}), checkId: props.checkId })}>
         {app.t("review.open.order")}

@@ -27,7 +27,7 @@ import { menuFrom, settingsFrom } from "../../data/context";
 import { addLine, billPlease, handover, newCounterCheck, openTableCheck, present, removeDiscount, removeDraft, removeServiceCharge, sendKot, setCustomer, setLineQty } from "../../data/trading";
 import { useApp } from "../app-state";
 import { BackButton, Empty } from "../common";
-import { checksOfTable, draftCount, linesOf, liveChecks, openCounterChecks, presentedAt, totalRows, totals } from "../selectors";
+import { checksOfTable, draftCount, floor, linesOf, liveChecks, openCounterChecks, presentedAt, totalRows, totals } from "../selectors";
 import { PreBillSheet } from "../billing/PreBillSheet";
 import { CustomerDialog, type Customer } from "./CustomerDialog";
 import { CancelDialog } from "./CancelDialog";
@@ -98,7 +98,8 @@ export function Order(props: { tableId?: string | undefined; checkId?: string | 
     if (counter() && props.checkId) app.setCounterCheck(props.checkId);
     focusSearch();
   });
-  const tableBilled = createMemo(() => !counter() && checks().length === 0 && app.snap().list<Check>("check").some((c) => c.status === "billed"));
+  // Only this table's own seating: a bill issued elsewhere says nothing about a free table (RC-6).
+  const tableBilled = createMemo(() => !counter() && checks().length === 0 && floor(app).some((v) => v.table.id === props.tableId && v.state === "billed"));
   const categories = createMemo(() => app.snap().list<{ id: string; name_en: string; sort_order: number; status: string }>("category").filter((c) => c.status === "active").sort((a, b) => a.sort_order - b.sort_order));
   const items = createMemo<Item[]>(() => {
     const q = search().trim().toLowerCase();
@@ -422,6 +423,8 @@ export function Order(props: { tableId?: string | undefined; checkId?: string | 
               class="hy-input"
               type="text"
               autocomplete="off"
+              // On a phone the visible label is hidden to leave room for items (RC-2).
+              placeholder={app.t("order.search")}
               data-testid="code-input"
               value={search()}
               onInput={(e) => typeSearch(e.currentTarget.value)}

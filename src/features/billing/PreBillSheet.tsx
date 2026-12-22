@@ -69,32 +69,35 @@ export function PreBillSheet(props: { checkId: string | undefined; onClose: () =
           </Button>
         </Show>
       </p>
-      <Show when={unsent() > 0 && !served()}>
-        <p data-testid="prebill-unsent">{app.t("prebill.unsent", { n: unsent() })}</p>
-        <Show when={app.can("order.edit")}>
-          <Button data-testid="prebill-send" onClick={() => void app.run(() => sendKot(app.rt.ctx, props.checkId as string))}>
-            {app.t("order.send", { n: unsent() })}
-          </Button>
+      {/* Pinned under a long slip: the unsent warning and every action stay in view (RC-12). */}
+      <div class="app-prebill__foot">
+        <Show when={unsent() > 0 && !served()}>
+          <p data-testid="prebill-unsent">{app.t("prebill.unsent", { n: unsent() })}</p>
+          <Show when={app.can("order.edit")}>
+            <Button data-testid="prebill-send" onClick={() => void app.run(() => sendKot(app.rt.ctx, props.checkId as string))}>
+              {app.t("order.send", { n: unsent() })}
+            </Button>
+          </Show>
         </Show>
-      </Show>
-      <div class="app-actions">
-        <Show when={app.can("bill.finalize")}>
-          <Button
-            variant="primary"
-            size="large"
-            data-autofocus=""
-            data-testid="prebill-pay"
-            onClick={() => {
-              props.onPay();
-              props.onClose();
-            }}
-          >
-            {app.t("order.pay")}
+        <div class="app-actions">
+          <Show when={app.can("bill.finalize")}>
+            <Button
+              variant="primary"
+              size="large"
+              data-autofocus=""
+              data-testid="prebill-pay"
+              onClick={() => {
+                props.onPay();
+                props.onClose();
+              }}
+            >
+              {app.t("order.pay")}
+            </Button>
+          </Show>
+          <Button data-testid="prebill-close" onClick={() => props.onClose()}>
+            {app.t("prebill.close")}
           </Button>
-        </Show>
-        <Button data-testid="prebill-close" onClick={() => props.onClose()}>
-          {app.t("prebill.close")}
-        </Button>
+        </div>
       </div>
     </Dialog>
   );

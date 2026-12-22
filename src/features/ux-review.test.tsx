@@ -1,7 +1,7 @@
 import { fireEvent } from "@solidjs/testing-library";
 import { flush } from "solid-js";
 import { describe, expect, it } from "vitest";
-import { addLine, openTableCheck, sendKot, startShift } from "../data/trading";
+import { addLine, openTableCheck, sendKot, settle, startShift } from "../data/trading";
 import { assertStationNameFree } from "../domain/stations";
 import { createAppTranslator, en } from "../i18n";
 import { errorKey } from "./app-state";
@@ -226,6 +226,30 @@ describe("keyboard (UX-10, UX-13)", () => {
     await until(() => expect(queryById("app-header")).not.toBeNull());
   });
 
+  it("a manager's PIN can be typed on the approval dialog and focus returns to search (UX-10, UX-13)", async () => {
+    const ui = await cashier();
+    const search = byId("code-input");
+    await until(() => expect(document.activeElement).toBe(search));
+    await ui.enter("12");
+    await ui.tap("discount");
+    const value = (await find("discount-value")) as HTMLInputElement;
+    value.value = "30";
+    fireEvent.input(value);
+    flush();
+    byId("reason-chips").querySelector("button")!.click();
+    flush();
+    await ui.tap("discount-apply");
+    await find("approval-dialog");
+    const manager = await find("approval-user-m-meena");
+    manager.focus();
+    fireEvent.click(manager);
+    flush();
+    for (const k of ["3", "3", "3", "3"]) key(manager, k);
+    key(manager, "Enter");
+    await until(() => expect(rows<Check>(ui.rt, "check")[0]?.discount_value).toBe(3000));
+    await until(() => expect(document.activeElement).toBe(byId("code-input")));
+  });
+
   it("arrows, plus, minus and Delete in the empty search field act on the selected line", async () => {
     const ui = await cashier();
     const search = byId("code-input") as HTMLInputElement;
@@ -426,5 +450,39 @@ describe("+40% pseudo-locale (UX-26)", () => {
       expect(b.length, k).toBeGreaterThanOrEqual(Math.floor(a.length * 1.4));
     }
     expect(long.t("order.send", { n: 2 })).toContain("Send 2");
+  });
+});
+
+describe("free and billed tables (RC-6)", () => {
+  it("says the bill is issued only on the table whose bill was issued", async () => {
+    const w = await world();
+    await w.signIn("Meena");
+    const { checkId } = await openTableCheck(w.rt.ctx, "tb-1");
+    await addLine(w.rt.ctx, checkId, { itemId: "it-dosa", qtyMilli: 1000 });
+    await settle(w.rt.ctx, checkId, { payments: [] });
+    w.rt.setSession(undefined);
+    const ui = await mountApp({ world: w });
+    await ui.login("Meena");
+    await ui.tap("mode-tables");
+    await ui.tap("table-T2");
+    await find("order-screen");
+    expect(queryById("billed-notice")).toBeNull();
+    await ui.tap("back");
+    await ui.tap("table-T1");
+    await find("billed-notice");
+  });
+});
+
+describe("open shift sheet (RC-15)", () => {
+  it("Enter opens the shift once and the payment goes through", async () => {
+    const ui = await mountApp({ signedIn: "Asha" });
+    await ui.tap("item-12");
+    await ui.tap("pay");
+    await ui.tap("tender-exact");
+    await find("open-shift-sheet");
+    key(document.body, "Enter");
+    key(document.body, "Enter");
+    await until(() => expect(rows(ui.rt, "payment")).toHaveLength(1));
+    expect(rows(ui.rt, "shift")).toHaveLength(1);
   });
 });

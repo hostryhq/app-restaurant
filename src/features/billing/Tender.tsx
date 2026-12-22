@@ -271,12 +271,13 @@ export function Tender(props: { checkId: string; exact?: boolean }): JSX.Element
               {app.t("tender.short", { amount: formatMoney(remaining() - received()) })}
             </p>
           </Show>
-          <Show when={implausible()}>
-            <InlineAlert kind="warning" data-testid="tender-check">
-              {app.t("tender.check")}
-            </InlineAlert>
-          </Show>
           <div class="app-tender__primary">
+            {/* Pinned with the button, so a short screen cannot scroll the warning away (UX-7). */}
+            <Show when={implausible()}>
+              <InlineAlert kind="warning" data-testid="tender-check">
+                {app.t("tender.check")}
+              </InlineAlert>
+            </Show>
             <Button variant="primary" size="large" keyHint={exactMode() ? "F9" : "Enter"} data-testid={exactMode() ? "tender-exact" : "tender-settle"} disabled={short()} onClick={primary}>
               {primaryLabel()}
             </Button>
