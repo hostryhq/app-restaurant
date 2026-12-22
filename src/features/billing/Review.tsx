@@ -31,7 +31,7 @@ export function Review(props: { checkId: string }): JSX.Element {
 
   const saveCustomer = () =>
     void app.run(
-      () => setCustomer(app.rt.ctx, props.checkId, { ...(name().trim() ? { name: name().trim() } : {}), ...(gstin().trim() ? { gstin: gstin() } : {}) }),
+      () => setCustomer(app.rt.ctx, props.checkId, { name: name().trim(), gstin: gstin().trim() }),
       () => toasts.show(app.t("review.customer.saved")),
     );
   const [preview, setPreview] = createSignal<string | undefined>(undefined);

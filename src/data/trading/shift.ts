@@ -38,25 +38,34 @@ export function expectedCashFor(list: ListFn, shift: Shift): number {
   return expectedCash({ openingFloat: shift.opening_float_paise, cashPayments, cashRefunds, cashIn: sum("cash_in"), cashOut: sum("cash_out"), ownerDrops: sum("owner_cash_drop") });
 }
 
-/** Cash in or out of the drawer, with a note (RM-S6). */
+/** The shift a member works with: their own open one, else whichever is open. */
+export function shiftFor(list: ListFn, memberId: string | undefined): Shift | undefined {
+  return (list("shift") as Shift[]).find((s) => s.status === "open" && s.opened_by === memberId) ?? openShift(list);
+}
+
+/** Cash in or out of the drawer, with a note (RM-S6). Another member's shift needs `shift.close.any`, as closing it does. */
 export async function cashMove(ctx: TradingCtx, kind: "cash_in" | "cash_out" | "owner_cash_drop", amountPaise: number, note: string): Promise<void> {
-  need(ctx, "drawer.cash_move");
+  const s = need(ctx, "drawer.cash_move");
   const list: ListFn = (e) => ctx.data.snapshot().list(e);
-  const shift = openShift(list);
+  const shift = shiftFor(list, s.memberId);
   if (!shift) throw new TradingError("no_open_shift");
+  if (shift.opened_by !== s.memberId) need(ctx, "shift.close.any");
   await ctx.data.write({ intent: "drawer.cash_move", build: (b) => [{ e: "cash_event", id: b.newId(), k: "insert", f: { kind, amount_paise: amountPaise, note, shift_id: shift.id, business_date: shift.business_date } }] });
 }
 
 /** Close a shift with a blind count: the variance is recorded, never shown to the cashier before they count. */
 export async function closeShift(ctx: TradingCtx, shiftId: string, countedPaise: number, o: { force?: boolean } = {}): Promise<{ variancePaise: number }> {
-  need(ctx, o.force ? "shift.close.any" : "shift.close");
+  const s = need(ctx, o.force ? "shift.close.any" : "shift.close");
   const list: ListFn = (e) => ctx.data.snapshot().list(e);
   const shift = (list("shift") as Shift[]).find((s) => s.id === shiftId);
   if (!shift || shift.status !== "open") throw new TradingError("not_open", shiftId);
+  // `shift.close` is for a member's own shift (spec section 2); anyone else's, or a forced close, needs `shift.close.any`.
+  const any = o.force === true || shift.opened_by !== s.memberId;
+  if (any) need(ctx, "shift.close.any");
   const expected = expectedCashFor(list, shift);
   const variance = o.force ? 0 : countedPaise - expected;
   await ctx.data.write({
-    intent: o.force ? "shift.close.any" : "shift.close",
+    intent: any ? "shift.close.any" : "shift.close",
     build: (b) => [
       { e: "shift", id: shiftId, k: "rank", f: { status: "closed" } },
       { e: "shift_close", id: b.newId(), k: "insert", f: { shift_id: shiftId, counted_paise: o.force ? 0 : countedPaise, expected_paise: expected, variance_paise: variance, ...(o.force ? { force_closed: true } : {}) } },
@@ -80,10 +89,19 @@ export function dayBlockersNow(list: ListFn, carried: readonly string[] = [], fo
   return dayBlockers({ openShiftIds: (list("shift") as Shift[]).filter((s) => s.status === "open").map((s) => s.id), openChecks: unresolvedChecks(list), carriedCheckIds: carried, forcedShiftIds: forced });
 }
 
+type CarryMark = { kind?: string; check_id?: string; business_date?: string };
+
+/** Checks carried over on this business date: a mark from an earlier day no longer counts. */
+export function carriedChecks(list: ListFn, date: string | undefined): string[] {
+  return (list("_local") as CarryMark[]).filter((r) => r.kind === "carry" && r.business_date === date).map((r) => r.check_id as string);
+}
+
 /** Carry an unbilled check over to the next day (RS21): a local mark; the check keeps its own business date. */
 export async function carryOver(ctx: TradingCtx, checkId: string): Promise<void> {
   need(ctx, "day.close");
-  await ctx.data.putLocal(`carry-${checkId}`, { kind: "carry", check_id: checkId });
+  const date = openDayOf((e) => ctx.data.snapshot().list(e))?.business_date;
+  if (!date) throw new TradingError("no_open_day");
+  await ctx.data.putLocal(`carry-${checkId}`, { kind: "carry", check_id: checkId, business_date: date });
 }
 
 /**
@@ -96,8 +114,7 @@ export async function closeDay(ctx: TradingCtx): Promise<{ zNumber: string; tota
   const list: ListFn = (e) => ctx.data.snapshot().list(e);
   const day = (list("business_day") as BusinessDay[]).filter((d) => d.status === "open").sort((a, b) => a.business_date.localeCompare(b.business_date)).pop();
   if (!day) throw new TradingError("no_open_day");
-  const carried = (list("_local") as Array<{ kind?: string; check_id?: string }>).filter((r) => r.kind === "carry").map((r) => r.check_id as string);
-  const blockers = dayBlockersNow(list, carried);
+  const blockers = dayBlockersNow(list, carriedChecks(list, day.business_date));
   if (blockers.length) throw new TradingError("day_blocked", blockers.map((b) => b.kind).join(","));
   const bills = list("bill") as unknown as BillRow[];
   const t = zTotals(day.business_date, bills, list("payment") as unknown as PaymentRow[], list("credit_note") as unknown as CreditNoteRow[]);

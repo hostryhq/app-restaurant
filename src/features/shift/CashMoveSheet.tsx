@@ -22,18 +22,26 @@ export function CashMoveSheet(props: { direction: "in" | "out" | undefined; onCl
 
   const reasons = () => (props.direction === "out" ? ["purchase", "owner", "float", "other"] : ["float", "other"]).map((id) => ({ id, label: app.t(`cash.reason.${id}`) }));
   const ready = () => amount() > 0 && reason() !== undefined && (reason() !== "other" || note().trim() !== "");
+  // One save at a time: a second Enter before the first write lands records nothing.
+  let busy = false;
   const save = () => {
     const r = reason();
-    if (!ready() || !r) return;
+    if (busy || !ready() || !r) return;
     const kind = props.direction === "in" ? "cash_in" : r === "owner" ? "owner_cash_drop" : "cash_out";
-    const text = r === "other" ? note().trim() : app.t(`cash.reason.${r}`);
-    void app.run(
-      () => cashMove(app.rt.ctx, kind, amount(), text),
-      () => {
-        toasts.show(app.t("cash.saved"));
-        props.onClose();
-      },
-    );
+    // The reason's key, not its translation: synced data must not depend on a device's language.
+    const text = r === "other" ? note().trim() : `cash.reason.${r}`;
+    busy = true;
+    void app
+      .run(
+        () => cashMove(app.rt.ctx, kind, amount(), text),
+        () => {
+          toasts.show(app.t("cash.saved"));
+          props.onClose();
+        },
+      )
+      .then(() => {
+        busy = false;
+      });
   };
 
   return (

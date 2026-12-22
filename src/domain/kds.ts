@@ -26,8 +26,8 @@ export function kdsTickets(i: { kots: readonly Kot[]; lines: readonly KotLine[];
   const orderLine = new Map((i.orderLines ?? []).map((o) => [o.id, o]));
   const detail = (l: KotLine): KdsLineView => {
     const o = orderLine.get(l.order_line_id);
-    // `order_line.name` carries " (Variant)" when a variant was chosen (client-core Menu.buildOrderLine).
-    const variant = o?.variant_id ? /\s\(([^()]*)\)$/.exec(o.name)?.[1] : undefined;
+    // The contract carries `variant_name`; client-core still puts " (Variant)" in `name` (Menu.buildOrderLine).
+    const variant = o?.variant_id ? (o.variant_name ?? /\s\(([^()]*)\)$/.exec(o.name)?.[1]) : undefined;
     const rows = (i.modifiers ?? []).filter((m) => m.order_line_id === l.order_line_id).map((m) => m.name);
     // A line split onto another bill keeps only the joined text.
     const modifiers = rows.length ? rows : o?.modifiers_text ? o.modifiers_text.split(", ") : [];

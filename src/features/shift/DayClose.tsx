@@ -3,7 +3,7 @@ import type { JSX } from "@solidjs/web";
 import { Button, ChecklistPanel, Dialog, formatMoney, InlineAlert, toasts, type ChecklistItem } from "@hostry/ui-kit";
 import { lineTotalPaise } from "../../domain/lines";
 import type { Check } from "../../domain/rows";
-import { carryOver, closeDay, closeShift, dayBlockersNow, lateDays, openDayOf, paidOf, printRevision, removeDraft } from "../../data/trading";
+import { carriedChecks, carryOver, closeDay, closeShift, dayBlockersNow, lateDays, openDayOf, paidOf, printRevision, removeDraft } from "../../data/trading";
 import { useApp } from "../app-state";
 import { ScreenHeader } from "../common";
 import { CancelDialog } from "../order/CancelDialog";
@@ -16,13 +16,12 @@ import { linesOf, tableOfSeating } from "../selectors";
  */
 export function DayClose(): JSX.Element {
   const app = useApp();
-  const [carried, setCarried] = createSignal<string[]>([]);
   const [z, setZ] = createSignal<{ zNumber: string; totalPaise: number; billCount: number } | undefined>(undefined);
   const day = createMemo(() => openDayOf((e) => app.snap().list(e)));
   // Carried marks are stored locally, so they survive a visit to the bill and back.
   const blockers = createMemo(() => {
-    const stored = app.snap().list<{ id: string; kind?: string; check_id?: string }>("_local").filter((r) => r.kind === "carry").map((r) => r.check_id as string);
-    return dayBlockersNow((e) => app.snap().list(e), [...stored, ...carried()]);
+    const list = (e: string) => app.snap().list(e);
+    return dayBlockersNow(list, carriedChecks(list, openDayOf(list)?.business_date));
   });
   const label = (checkId: string) => {
     const c = app.snap().get<Check>("check", checkId);
@@ -67,7 +66,7 @@ export function DayClose(): JSX.Element {
             <Button data-testid={`dayclose-cancel-${l.id}`} onClick={() => (l.state === "sent" ? setCancelLine(l.id) : void app.run(() => removeDraft(app.rt.ctx, l.id)))}>
               {app.t("dayclose.cancel")}
             </Button>
-            <Button data-testid={`dayclose-carry-${l.id}`} onClick={() => void app.run(() => carryOver(app.rt.ctx, b.checkId), () => setCarried([...carried(), b.checkId]))}>
+            <Button data-testid={`dayclose-carry-${l.id}`} onClick={() => void app.run(() => carryOver(app.rt.ctx, b.checkId))}>
               {app.t("dayclose.carry")}
             </Button>
           </>

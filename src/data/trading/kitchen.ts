@@ -86,20 +86,21 @@ export async function sendKot(ctx: TradingCtx, checkId: string): Promise<string[
   const snap = ctx.data.snapshot();
   const check = snap.get<Check>("check", checkId);
   if (!check) throw new TradingError("not_found", checkId);
-  const cancels = snap.list<OrderLineCancel>("order_line_cancel");
-  const draft = snap.list<OrderLine>("order_line").filter((l) => l.check_id === checkId).map((l) => ({ ...l, qty_milli: liveQty(l, cancels) }));
-  const send = linesToSend(draft as unknown as SendableLine[]) as unknown as OrderLine[];
-  if (send.length === 0) throw new TradingError("nothing_to_send");
   const list: ListFn = (e) => snap.list(e);
   const date = requireDay(list);
-  const tickets = routeToStations(send as unknown as SendableLine[], snap.list<Station>("station") as unknown as CoreStation[]);
-  const orderId = orderIdOf(list, check) ?? "";
-  const todays = snap.list<Kot>("kot").filter((k) => k.business_date === date && k.kot_no.startsWith(`${ctx.deviceCode}-`)).length;
   const label = tableLabelOf(list, check);
   const kotIds: string[] = [];
   await ctx.data.write({
     intent: "kot.send",
     build: (b) => {
+      // Draft lines are read inside the write: a second send that was queued behind this one finds nothing left to send.
+      const cancels = b.list("order_line_cancel") as OrderLineCancel[];
+      const draft = (b.list("order_line") as OrderLine[]).filter((l) => l.check_id === checkId).map((l) => ({ ...l, qty_milli: liveQty(l, cancels) }));
+      const send = linesToSend(draft as unknown as SendableLine[]) as unknown as OrderLine[];
+      if (send.length === 0) throw new TradingError("nothing_to_send");
+      const tickets = routeToStations(send as unknown as SendableLine[], b.list("station") as unknown as CoreStation[]);
+      const orderId = orderIdOf(b.list, check) ?? "";
+      const todays = (b.list("kot") as Kot[]).filter((k) => k.business_date === date && k.kot_no.startsWith(`${ctx.deviceCode}-`)).length;
       const muts: Mutation[] = [];
       tickets.forEach((t, i) => {
         const id = b.newId();

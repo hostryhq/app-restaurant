@@ -1,6 +1,6 @@
 import { featureOn, tradingStanding, type TradingStanding } from "../domain/entitlements";
 import { createContext, createMemo, createSignal, onCleanup, useContext, type Accessor } from "solid-js";
-import { can as coreCan, type LateTicket, type Session } from "@hostry/client-core";
+import { can as coreCan, type LateTicket, type PaymentInput, type Session } from "@hostry/client-core";
 import { toasts, type Translator } from "@hostry/ui-kit";
 import type { QueueJob } from "../devices/print-hub";
 import type { Snapshot } from "../data/app-data";
@@ -39,6 +39,10 @@ export type View =
  * bound into its action hash: the op that cites it must record exactly these (ADR-0014 A3.3).
  */
 export type ProofRequest = { permission: string; title: string; summary?: string; intent?: string; target?: string; reason?: string; values?: Record<string, unknown> };
+/** A tender row not yet settled, and the rows of one check as the tender screen last held them. */
+export type TenderRow = PaymentInput & { key: number };
+export type TenderDraft = { checkId: string; pays: TenderRow[]; shares: number; paidShares: number[] };
+
 export type ProofResult = { ok: true; approvalId?: string } | { ok: false };
 
 export type App = {
@@ -58,6 +62,9 @@ export type App = {
   /** The order open on the counter: it stays when the cashier visits Pay, Bills or Shift and comes back. */
   counterCheck: Accessor<string | undefined>;
   setCounterCheck(id: string | undefined): void;
+  /** Unsettled tender rows, kept across a screen lock until they settle, the screen is left or another member signs in (UX-35). */
+  tenderDraft(checkId: string): TenderDraft | undefined;
+  keepTender(draft: TenderDraft): void;
   can(permission: string): boolean;
   /** Optional feature offered by the entitlement snapshot (no snapshot: none). Core billing is never asked. */
   feature(key: string): boolean;
@@ -65,7 +72,7 @@ export type App = {
   tradingStanding: Accessor<TradingStanding>;
   nameOf(memberId: string): string;
   /** Whether the signed-in member's role and this device may use a mode. */
-  modeAllowed(m: Mode): boolean;
+  modeAllowed(m: Mode, session?: Session): boolean;
   /** Runs a trading action; a refusal becomes a message, never a crash. Returns true when it succeeded. */
   run<T>(fn: () => Promise<T>, then?: (r: T) => void): Promise<boolean>;
   /** Ask for a manager's approval, or the member's own PIN, before a sensitive action (RS08). */
@@ -111,6 +118,7 @@ export function createApp(rt: Runtime, t: Translator["t"], initial?: { session?:
   const [proof, setProof] = createSignal<ProofRequest | undefined>(undefined);
   const [counterCheck, setCounterCheck] = createSignal<string | undefined>(undefined);
   let proofResolve: ((r: ProofResult) => void) | undefined;
+  let tender: TenderDraft | undefined;
   let lastActive = rt.now();
   let lastMember = initial?.session?.memberId ?? rt.session()?.memberId;
 
@@ -146,6 +154,7 @@ export function createApp(rt: Runtime, t: Translator["t"], initial?: { session?:
       nowMs(),
     ),
   );
+  const allowed = (p: string, s: Session | undefined) => coreCan(s, p, rt.ctx.outletId, new Date(rt.now()));
   const app: App = {
     rt,
     t,
@@ -158,7 +167,10 @@ export function createApp(rt: Runtime, t: Translator["t"], initial?: { session?:
     mode,
     counterCheck,
     setCounterCheck: (id) => void setCounterCheck(id),
+    tenderDraft: (checkId) => (tender?.checkId === checkId ? tender : undefined),
+    keepTender: (draft) => void (tender = draft),
     setMode(m) {
+      tender = undefined;
       setModeSig(m);
       setStack([defaultView(m)]);
     },
@@ -167,16 +179,17 @@ export function createApp(rt: Runtime, t: Translator["t"], initial?: { session?:
       setStack((s) => [...s, v]);
     },
     back() {
+      if (app.view().id === "tender") tender = undefined;
       setStack((s) => (s.length > 1 ? s.slice(0, -1) : s));
     },
-    can: (p) => coreCan(holds(), p, rt.ctx.outletId, new Date(rt.now())),
+    can: (p) => allowed(p, holds()),
     feature: (key) => featureOn(ent(), key),
     tradingStanding: standing,
     nameOf: (id) => rt.names.get(id) ?? id,
-    modeAllowed(m) {
-      if (m === "kitchen") return app.can("kds.view");
-      if (m === "owner") return app.can("report.view") || app.can("*");
-      return app.can("order.create") && (m === "counter" ? rt.deviceKind === "pos" : rt.deviceKind !== "kds");
+    modeAllowed(m, s = holds()) {
+      if (m === "kitchen") return allowed("kds.view", s);
+      if (m === "owner") return allowed("report.view", s) || allowed("*", s);
+      return allowed("order.create", s) && (m === "counter" ? rt.deviceKind === "pos" : rt.deviceKind !== "kds");
     },
     async run(fn, then) {
       try {
@@ -209,7 +222,10 @@ export function createApp(rt: Runtime, t: Translator["t"], initial?: { session?:
       lastMember = memberId;
       const before = stack();
       setSession(r.session);
-      if (next) land(before);
+      if (next) {
+        tender = undefined;
+        land(before, r.session);
+      }
       lastActive = rt.now();
       // A counter device opens the business day when someone who may opens the app (day.open is pos-only).
       if (rt.deviceKind === "pos") await app.run(() => ensureDayOpen(rt.ctx));
@@ -226,7 +242,8 @@ export function createApp(rt: Runtime, t: Translator["t"], initial?: { session?:
     },
   };
   /** The order under the previous member's screens if the new role may use it, else the role's home. */
-  function land(before: View[]): void {
+  // The new session is passed in: the signal does not show it until the next flush.
+  function land(before: View[], s: Session): void {
     let order = [...before].reverse().find((v): v is Extract<View, { id: "order" }> => v.id === "order");
     const top = before[before.length - 1];
     if (!order && (top?.id === "tender" || top?.id === "review")) {
@@ -235,12 +252,12 @@ export function createApp(rt: Runtime, t: Translator["t"], initial?: { session?:
       order = { id: "order", checkId: top.checkId, ...(seating ? { tableId: seating.table_id } : {}) };
     }
     const orderMode: Mode | undefined = !order ? undefined : order.tableId === undefined ? "counter" : "tables";
-    if (order && orderMode && (app.modeAllowed(orderMode) || (orderMode === "tables" && app.modeAllowed("counter")))) {
+    if (order && orderMode && (app.modeAllowed(orderMode, s) || (orderMode === "tables" && app.modeAllowed("counter", s)))) {
       setModeSig(orderMode);
       setStack(order.tableId === undefined ? [{ id: "order" }] : [defaultView("tables"), order]);
       return;
     }
-    const home = ([initialMode, "tables", "counter", "kitchen", "owner"] as Mode[]).find((m) => app.modeAllowed(m)) ?? initialMode;
+    const home = ([initialMode, "tables", "counter", "kitchen", "owner"] as Mode[]).find((m) => app.modeAllowed(m, s)) ?? initialMode;
     app.setMode(home);
   }
   return app;

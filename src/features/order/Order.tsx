@@ -228,9 +228,14 @@ export function Order(props: { tableId?: string | undefined; checkId?: string | 
     if (drafts() === 0 || served()) return newOrder();
     void app.run(() => sendKot(app.rt.ctx, id), newOrder);
   };
-  const saveCustomer = async (c: Customer) => {
-    const id = await ensureCheck();
-    if (id && (await app.run(() => setCustomer(app.rt.ctx, id, c)))) setCustomerOpen(false);
+  // Behind the adds: saving while the first item is still being written must not open a second check.
+  const saveCustomer = (c: Customer): Promise<void> => {
+    const next = chain.then(async () => {
+      const id = await ensureCheck();
+      if (id && (await app.run(() => setCustomer(app.rt.ctx, id, c)))) setCustomerOpen(false);
+    });
+    chain = next.catch(() => undefined);
+    return next;
   };
   const onNewBill = (id: string) => {
     setCurrent(id);
@@ -481,7 +486,7 @@ export function Order(props: { tableId?: string | undefined; checkId?: string | 
             totalPaise={total()}
             selectedId={counter() ? selected()?.id : undefined}
             empty={<Empty text={app.t("order.empty")} testid="order-empty" />}
-            onQtyChange={(id, q) => void app.run(() => setLineQty(app.rt.ctx, id, q * 1000))}
+            onQtyChange={(id, q) => void app.run(() => setLineQty(app.rt.ctx, id, Math.round(q * 1000)))}
             onRemove={(id) => void app.run(() => removeDraft(app.rt.ctx, id))}
             onCancel={(id) => setCancelLine(id)}
           />

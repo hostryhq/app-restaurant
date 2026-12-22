@@ -31,7 +31,7 @@ export function CustomerDialog(props: { open: boolean; check: Check | undefined;
         variant="primary"
         data-testid="customer-save"
         disabled={bad()}
-        onClick={() => props.onSave({ name: name().trim(), phone: phone().trim(), ...(gstin().trim() ? { gstin: gstin() } : {}) })}
+        onClick={() => props.onSave({ name: name().trim(), phone: phone().trim(), gstin: gstin().trim() })}
       >
         {app.t("counter.customer.save")}
       </Button>

@@ -2,7 +2,7 @@ import { createSignal, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { BlindCountForm, Button, formatMoney, toasts } from "@hostry/ui-kit";
 import { countedTotal, INR_DENOMINATIONS } from "../../domain/shift-day";
-import { closeShift, openShift } from "../../data/trading";
+import { closeShift, shiftFor } from "../../data/trading";
 import { useApp } from "../app-state";
 import { Empty, ScreenHeader } from "../common";
 import { CashMoveSheet } from "./CashMoveSheet";
@@ -18,7 +18,14 @@ export function ShiftClose(): JSX.Element {
   const [result, setResult] = createSignal<number | undefined>(undefined);
   const [counting, setCounting] = createSignal(false);
   const [move, setMove] = createSignal<"in" | "out" | undefined>(undefined);
-  const shift = () => openShift((e) => app.snap().list(e));
+  const shift = () => shiftFor((e) => app.snap().list(e), app.session()?.memberId);
+  const mine = () => shift()?.opened_by === app.session()?.memberId;
+  const owner = () => ({ name: app.nameOf(shift()?.opened_by ?? "") });
+  const printJobs = () => (
+    <Button data-testid="shift-printjobs" onClick={() => app.go({ id: "print" })}>
+      {app.t("print.title")}
+    </Button>
+  );
 
   const submit = () => {
     const s = shift();
@@ -38,27 +45,38 @@ export function ShiftClose(): JSX.Element {
       <ScreenHeader title={app.t(counting() ? "shiftclose.count" : "shiftclose.title")} />
       <Show when={shift()} fallback={<Empty text={result() === undefined ? app.t("shiftclose.none") : app.t("shiftclose.done")} testid="shiftclose-none" />}>
         <Show
-          when={counting()}
+          when={mine() || app.can("shift.close.any")}
           fallback={
-            <div class="app-actions">
-              <Show when={app.can("drawer.cash_move")}>
-                <Button data-testid="shift-cash-in" onClick={() => setMove("in")}>
-                  {app.t("shiftclose.cash_in")}
-                </Button>
-                <Button data-testid="shift-cash-out" onClick={() => setMove("out")}>
-                  {app.t("shiftclose.cash_out")}
-                </Button>
-              </Show>
-              <Button data-testid="shift-printjobs" onClick={() => app.go({ id: "print" })}>
-                {app.t("print.title")}
-              </Button>
-              <Button variant="primary" size="large" data-testid="shift-count-open" onClick={() => setCounting(true)}>
-                {app.t("shiftclose.title")}
-              </Button>
-            </div>
+            <>
+              <p data-testid="shiftclose-other">{app.t("shiftclose.other", owner())}</p>
+              <div class="app-actions">{printJobs()}</div>
+            </>
           }
         >
-          <BlindCountForm denominations={INR_DENOMINATIONS.map((d) => ({ ...d, label: formatMoney(d.valuePaise).replace(".00", "") }))} counts={counts()} onChange={setCounts} onSubmit={submit} onCancel={() => setCounting(false)} />
+          <Show when={!mine()}>
+            <p data-testid="shiftclose-of">{app.t("shiftclose.of", owner())}</p>
+          </Show>
+          <Show
+            when={counting()}
+            fallback={
+              <div class="app-actions">
+                <Show when={app.can("drawer.cash_move")}>
+                  <Button data-testid="shift-cash-in" onClick={() => setMove("in")}>
+                    {app.t("shiftclose.cash_in")}
+                  </Button>
+                  <Button data-testid="shift-cash-out" onClick={() => setMove("out")}>
+                    {app.t("shiftclose.cash_out")}
+                  </Button>
+                </Show>
+                {printJobs()}
+                <Button variant="primary" size="large" data-testid="shift-count-open" onClick={() => setCounting(true)}>
+                  {app.t("shiftclose.title")}
+                </Button>
+              </div>
+            }
+          >
+            <BlindCountForm denominations={INR_DENOMINATIONS.map((d) => ({ ...d, label: formatMoney(d.valuePaise).replace(".00", "") }))} counts={counts()} onChange={setCounts} onSubmit={submit} onCancel={() => setCounting(false)} />
+          </Show>
         </Show>
       </Show>
       <Show when={result() !== undefined && app.can("shift.close.any")}>

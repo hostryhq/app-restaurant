@@ -185,14 +185,18 @@ export function Exceptions(): JSX.Element {
       const bill = check.bill_id ? snap.get<BillRow & { id: string }>("bill", check.bill_id) : undefined;
       const sum = totals(app, checkId)?.c.result;
       const amount = bill?.discount_paise ?? (sum ? sum.line_discount_paise + sum.bill_discount_paise : 0);
-      const value = check.discount_value ?? 0;
+      // The figures this op recorded, not what the check holds since (it may have been removed or replaced).
+      const f = o.muts.find((m) => m.e === "check")?.f;
+      const value = Number(f?.discount_value ?? 0);
       const gross = bill?.gross_paise ?? sum?.gross_paise ?? 0;
-      const bp = check.discount_kind === "percent" ? value : gross ? Math.round((amount * 10_000) / gross) : 0;
+      const approved = f?.discount_kind === "percent" ? Math.round((gross * value) / 10_000) : value;
+      const bp = f?.discount_kind === "percent" ? value : gross ? Math.round((value * 10_000) / gross) : 0;
+      const changed = f?.discount_kind !== check.discount_kind || value !== check.discount_value;
       out.push({
         id: `disc-${o.id}`,
         kind: "warning",
-        message: app.t("exceptions.discount", { who: app.nameOf(o.actor), pct: formatBasisPoints(bp), amount: formatMoney(amount), bill: billName(app, checkId) }),
-        detail: join(approver(o), time(o.at), reason(check.discount_reason_code_id)),
+        message: app.t("exceptions.discount", { who: app.nameOf(o.actor), pct: formatBasisPoints(bp), amount: formatMoney(approved), bill: billName(app, checkId) }),
+        detail: join(approver(o), time(o.at), reason(f?.discount_reason_code_id as string | undefined), changed ? app.t("exceptions.discount.now", { amount: formatMoney(amount) }) : ""),
         open: target(checkId),
       });
     }

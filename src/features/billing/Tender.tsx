@@ -1,16 +1,14 @@
-import { createMemo, createSignal, For, onCleanup, onSettled, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, onCleanup, onSettled, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import type { PaymentInput, Tender as TenderKind } from "@hostry/client-core";
 import { AmountBreakdown, AmountField, Button, formatMoney, InlineAlert, Input, PaymentRow, QuickAmountChips, ShareList, Stepper, TenderTabs, toasts, type Share } from "@hostry/ui-kit";
 import { openShift, settle, settingsFrom, validGstin } from "../../data/trading";
 import { lineTotalPaise } from "../../domain/lines";
 import type { Check } from "../../domain/rows";
-import { useApp } from "../app-state";
+import { useApp, type TenderRow as Pay } from "../app-state";
 import { BackButton } from "../common";
 import { OpenShiftSheet } from "../shell/OpenShiftSheet";
 import { linesOf, tableOfSeating, totalRows, totals } from "../selectors";
-
-type Pay = PaymentInput & { key: number };
 
 /** Change above this asks the cashier to check the amount received (RS15): ₹2,000. */
 const IMPLAUSIBLE_CHANGE_PAISE = 200_000;
@@ -26,23 +24,29 @@ export function quickCash(due: number): number[] {
 
 /**
  * RS15: settle. Cash is preselected; the one primary button reads "Exact" until something is typed, then "Settle and print".
- * F9 is always exact cash. Several tender rows or N equal shares can make up one invoice. The invoice number is taken when this
+ * F9 is cash only: exact, or the typed amount. Several tender rows or N equal shares can make up one invoice. The invoice number is taken when this
  * settles (ADR-0014 A1.5) and printing never holds the screen: a failed print is queued (RS17) and the bill is settled anyway.
  * From 600 px it is two columns that fit 1366 x 650 without page scroll (UX-7); on a phone the primary button is pinned.
  */
 export function Tender(props: { checkId: string; exact?: boolean }): JSX.Element {
   const app = useApp();
-  const [pays, setPays] = createSignal<Pay[]>([]);
+  // Rows not yet settled come back after a screen lock (UX-35): the guest may already have paid them.
+  const kept = app.tenderDraft(props.checkId);
+  const [pays, setPays] = createSignal<Pay[]>(kept?.pays ?? []);
   const [tender, setTender] = createSignal<TenderKind>("cash");
   const [entered, setEntered] = createSignal<number | undefined>(undefined);
   // Bumped when a chip sets the amount, so the field shows it as selected again.
   const [chip, setChip] = createSignal(0);
   const [gstin, setGstin] = createSignal("");
-  const [shares, setShares] = createSignal(1);
-  const [paidShares, setPaidShares] = createSignal<number[]>([]);
+  const [shares, setShares] = createSignal(kept?.shares ?? 1);
+  const [paidShares, setPaidShares] = createSignal<number[]>(kept?.paidShares ?? []);
   const [shiftOpen, setShiftOpen] = createSignal(false);
   const [pending, setPending] = createSignal<PaymentInput[] | undefined>(undefined);
-  const [key, setKey] = createSignal(0);
+  const [key, setKey] = createSignal(Math.max(0, ...(kept?.pays ?? []).map((p) => p.key)));
+  createEffect(
+    () => ({ checkId: props.checkId, pays: pays(), shares: shares(), paidShares: paidShares() }),
+    (draft) => app.keepTender(draft),
+  );
   const sum = createMemo(() => totals(app, props.checkId));
   const due = () => sum()?.total ?? 0;
   const paid = () => pays().reduce((s, p) => s + p.amount_paise, 0);
@@ -58,20 +62,28 @@ export function Tender(props: { checkId: string; exact?: boolean }): JSX.Element
 
   const methodLabel = (t: string) => app.t(`tender.kind.${t}`);
 
+  // One settle at a time: a second Enter before the first write lands records nothing.
+  let busy = false;
   const finish = (list: PaymentInput[]) => {
+    if (busy) return;
     const needShift = list.some((p) => p.tender === "cash") && settingsFrom((e) => app.snap().list(e)).shift_required && !openShift((e) => app.snap().list(e));
     if (needShift) {
       setPending(list);
       setShiftOpen(true);
       return;
     }
-    void app.run(
-      () => settle(app.rt.ctx, props.checkId, { payments: list, ...(gstin().trim() ? { customerGstin: gstin() } : {}) }),
-      (r) => {
-        toasts.show(app.t("tender.done", { number: r.number }));
-        app.back();
-      },
-    );
+    busy = true;
+    void app
+      .run(
+        () => settle(app.rt.ctx, props.checkId, { payments: list, ...(gstin().trim() ? { customerGstin: gstin() } : {}) }),
+        (r) => {
+          toasts.show(app.t("tender.done", { number: r.number }));
+          app.back();
+        },
+      )
+      .then((ok) => {
+        busy = ok;
+      });
   };
 
   const payment = (t: TenderKind, amount: number, tendered?: number): Pay => {
@@ -123,14 +135,17 @@ export function Tender(props: { checkId: string; exact?: boolean }): JSX.Element
   });
 
   onSettled(() => {
-    if (props.exact && sum()) exactCash();
+    // Not after a lock: coming back must never settle by itself.
+    if (props.exact && sum() && !kept) exactCash();
   });
 
-  // F9 pays the due amount in cash and settles; Esc goes back (it never discards the order). Counter keys, AC 92.
+  // F9 settles the due amount in cash (never while another tender is selected); Esc goes back (it never discards the order). Counter keys, AC 92.
   const onKey = (e: KeyboardEvent) => {
     if (e.key === "F9") {
       e.preventDefault();
-      if (remaining() > 0 || due() === 0) exactCash();
+      if (e.repeat) return;
+      if (tender() !== "cash") toasts.show(app.t("tender.f9.cash"));
+      else if (!covered()) primary();
     } else if (e.key === "Escape" && !shiftOpen()) app.back();
   };
   document.addEventListener("keydown", onKey);
@@ -262,7 +277,7 @@ export function Tender(props: { checkId: string; exact?: boolean }): JSX.Element
             </InlineAlert>
           </Show>
           <div class="app-tender__primary">
-            <Button variant="primary" size="large" keyHint="F9" data-testid={exactMode() ? "tender-exact" : "tender-settle"} disabled={short()} onClick={primary}>
+            <Button variant="primary" size="large" keyHint={exactMode() ? "F9" : "Enter"} data-testid={exactMode() ? "tender-exact" : "tender-settle"} disabled={short()} onClick={primary}>
               {primaryLabel()}
             </Button>
           </div>

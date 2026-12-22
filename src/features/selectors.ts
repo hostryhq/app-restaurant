@@ -57,7 +57,8 @@ export function totalRows(app: App, c: Computation | undefined): BreakdownRow[] 
   const out: BreakdownRow[] = [{ id: "subtotal", label: app.t("tender.subtotal"), amountPaise: r.gross_paise }];
   const disc = r.line_discount_paise + r.bill_discount_paise;
   if (disc > 0) {
-    const pct = c.billDiscount?.kind === "percent" ? ` ${formatBasisPoints(c.billDiscount.value)}%` : "";
+    // The percent names the bill discount only: not when line discounts are part of the sum.
+    const pct = c.billDiscount?.kind === "percent" && r.line_discount_paise === 0 ? ` ${formatBasisPoints(c.billDiscount.value)}%` : "";
     out.push({ id: "discount", label: `${app.t("tender.discount")}${pct}`, amountPaise: -disc });
   }
   if (r.service_charge_paise > 0) out.push({ id: "service", label: app.t("tender.service"), amountPaise: r.service_charge_paise });

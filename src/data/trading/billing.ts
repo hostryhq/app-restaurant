@@ -1,5 +1,6 @@
 import {
   billMutations,
+  compareStamp,
   computeCheck,
   creditNoteMutations,
   finalizeBill,
@@ -94,8 +95,19 @@ export function openShift(list: ListFn): Shift | undefined {
   return (list("shift") as Shift[]).find((s) => s.status === "open");
 }
 
-function discountApproved(list: ListFn, checkId: string): boolean {
-  return (list("_op") as OpRow[]).some((o) => o.intent === "bill.discount.over_limit" && o.muts.some((m) => m.e === "check" && m.id === checkId));
+/**
+ * An over-limit approval covers exactly the discount it approved (ADR-0014 A3): the check's latest discount op must be that
+ * one, with the kind and value the check holds now. Removing or replacing the discount ends it.
+ */
+function discountApproved(list: ListFn, check: Check): boolean {
+  const ofCheck = (o: OpRow) => o.muts.find((m) => m.e === "check" && m.id === check.id);
+  const last = (list("_op") as OpRow[])
+    .filter((o) => (o.intent === "bill.discount.apply" || o.intent === "bill.discount.over_limit") && ofCheck(o))
+    .sort((a, b) => compareStamp(a.hlc, a.origin, b.hlc, b.origin))
+    .at(-1);
+  if (last?.intent !== "bill.discount.over_limit") return false;
+  const f = ofCheck(last)?.f;
+  return f?.discount_kind === check.discount_kind && f?.discount_value === check.discount_value;
 }
 
 // ---- Present, bill please ----------------------------------------------------------------------------------------
@@ -148,10 +160,13 @@ export const validGstin = (g: string): boolean => GSTIN_RE.test(g.trim().toUpper
 export async function setCustomer(ctx: TradingCtx, checkId: string, c: { name?: string; phone?: string; gstin?: string }): Promise<void> {
   need(ctx, "bill.customer_details.edit");
   if (c.gstin && !validGstin(c.gstin)) throw new TradingError("bad_gstin");
+  // An empty GSTIN clears a stored one: a bill must not be numbered with a GSTIN that was taken off.
+  const gstin = c.gstin?.trim().toUpperCase();
+  const stored = checkOf((e) => ctx.data.snapshot().list(e), checkId).customer_gstin;
   await ctx.data.write({
     intent: "bill.customer_details.edit",
     // customer_name and customer_gstin are pii fields of `check`: the engine moves them out of the op body by schema.
-    build: () => [{ e: "check", id: checkId, k: "set", f: { ...(c.name !== undefined ? { customer_name: c.name } : {}), ...(c.phone !== undefined ? { customer_phone: c.phone } : {}), ...(c.gstin ? { customer_gstin: c.gstin.trim().toUpperCase() } : {}) } }],
+    build: () => [{ e: "check", id: checkId, k: "set", f: { ...(c.name !== undefined ? { customer_name: c.name } : {}), ...(c.phone !== undefined ? { customer_phone: c.phone } : {}), ...(gstin || (gstin === "" && stored) ? { customer_gstin: gstin } : {}) } }],
   });
 }
 
@@ -235,7 +250,7 @@ export async function settle(ctx: TradingCtx, checkId: string, o: { payments: Pa
   let result!: { number: string; total: number };
   // Read before the write, from the snapshot: inside the engine's transaction the op log is not a table, and the waiter of a
   // check is provenance the snapshot adds from the op log.
-  const approved = discountApproved(list0, checkId);
+  const approved = discountApproved(list0, check0);
   await ctx.data.write({
     intent: "bill.finalize",
     build: (b) => {

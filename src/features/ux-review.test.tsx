@@ -170,7 +170,6 @@ describe("counter totals and action bar (UX-11, UX-12)", () => {
     flush();
     await ui.tap("reason-rc-disc-regular");
     await ui.tap("discount-apply");
-    if (queryById("approval-dialog")) await ui.pin("1111", "approval-pin-numpad");
     await until(() => expect(text("order-total-discount")).toContain("-₹8.00"));
     expect(text("order-total-subtotal")).toContain("₹80.00");
     expect(queryById("order-total-tax")).not.toBeNull();
@@ -314,7 +313,7 @@ describe("shift count and cash movements (UX-25)", () => {
     for (const k of ["5", "0"]) key(document.body, k);
     await ui.tap("reason-owner");
     await ui.tap("move-submit");
-    await until(() => expect(rows(ui.rt, "cash_event")[0]).toMatchObject({ kind: "owner_cash_drop", amount_paise: 5000, note: "Owner took" }));
+    await until(() => expect(rows(ui.rt, "cash_event")[0]).toMatchObject({ kind: "owner_cash_drop", amount_paise: 5000, note: "cash.reason.owner" }));
     await ui.tap("shift-count-open");
     await find("blind-count");
     expect(queryById("shift-cash-in")).toBeNull();

@@ -36,6 +36,7 @@ export type OrderLine = Base & {
   check_id: string;
   item_id: string;
   variant_id?: string;
+  variant_name?: string;
   name: string;
   kitchen_name: string;
   category_id: string;
@@ -100,7 +101,7 @@ export type BusinessDayRevision = Base & {
   credit_note_count: number;
   tenders_json?: string;
 };
-export type OpRow = Base & { seq: number; intent: string; at: string; actor: string; delivery: "local" | "at_hub" | "in_cloud"; origin: string; own: boolean; muts: Array<{ e: string; id: string; k: string }>; approval?: string; doc?: { type: string; number: string } };
+export type OpRow = Base & { seq: number; intent: string; at: string; actor: string; delivery: "local" | "at_hub" | "in_cloud"; origin: string; own: boolean; hlc: string; muts: Array<{ e: string; id: string; k: string; f?: Record<string, unknown> }>; approval?: string; doc?: { type: string; number: string } };
 
 export type { Item, Category } from "@hostry/client-core";
 
