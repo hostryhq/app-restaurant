@@ -57,7 +57,7 @@ export function DayClose(): JSX.Element {
             {app.t("dayclose.unpaid")}
           </InlineAlert>
         </Show>
-        <Button data-testid="dayclose-submit" disabled={blockers().length > 0} onClick={close}>
+        <Button variant="primary" data-testid="dayclose-submit" disabled={blockers().length > 0} onClick={close}>
           {app.t("dayclose.submit")}
         </Button>
       </Show>

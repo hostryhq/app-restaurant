@@ -61,13 +61,13 @@ export async function openTableCheck(ctx: TradingCtx, tableId: string): Promise<
 }
 
 /** A new counter or takeaway order with the next token of the business date. */
-export async function newCounterCheck(ctx: TradingCtx, orderType: "counter" | "takeaway" = "counter"): Promise<string> {
+export async function newCounterCheck(ctx: TradingCtx, orderType: "counter" | "takeaway" = "counter", servedOnly = false): Promise<string> {
   need(ctx, "order.create");
   const date = await ensureDayOpen(ctx);
   const tokens = ctx.data.snapshot().list<Check>("check").filter((c) => c.business_date === date && c.token_no !== undefined).map((c) => c.token_no as number);
   const token = (tokens.length ? Math.max(...tokens) : 0) + 1;
   const checkId = ctx.newId();
-  await ctx.data.write({ intent: "check.create", build: () => [{ e: "check", id: checkId, k: "insert", f: { order_type: orderType, token_no: token, business_date: date, status: "open" } }] });
+  await ctx.data.write({ intent: "check.create", build: () => [{ e: "check", id: checkId, k: "insert", f: { order_type: orderType, token_no: token, business_date: date, status: "open", ...(servedOnly ? { served_only: true } : {}) } }] });
   await ctx.data.write({ intent: "order.create", build: () => [{ e: "order", id: ctx.newId(), k: "insert", f: { order_type: orderType, token_no: token, business_date: date, source: "pos" } }] });
   return checkId;
 }
@@ -124,7 +124,10 @@ export async function setLineQty(ctx: TradingCtx, lineId: string, qtyMilli: numb
   if (!l) throw new TradingError("not_found", lineId);
   if (l.state !== "draft") throw new TradingError("refused", "sent line");
   if (qtyMilli < 1) return removeDraft(ctx, lineId);
-  await ctx.data.write({ intent: "order.line.edit", build: () => [{ e: "order_line", id: lineId, k: "set", f: { qty_milli: qtyMilli } }] });
+  // `qty_milli` is a delta field (two devices adding the same item both count), so a new quantity is written as the difference.
+  const change = qtyMilli - liveQty(l, ctx.data.snapshot().list<OrderLineCancel>("order_line_cancel"));
+  if (change === 0) return;
+  await ctx.data.write({ intent: "order.line.edit", build: () => [{ e: "order_line", id: lineId, k: "delta", f: { qty_milli: change } }] });
 }
 
 /** Remove a draft line: gone, no prompt (AC 47). */

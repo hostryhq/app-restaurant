@@ -81,7 +81,7 @@ export function DiscountSheet(props: { checkId: string; open: boolean; onClose: 
         <Show when={decision() === "ask_manager" || decision() === "own_pin"}>
           <p data-testid="discount-overlimit">{app.t("discount.overlimit")}</p>
         </Show>
-        <Button data-testid="discount-apply" disabled={value() === undefined || !reason()} onClick={() => void apply()}>
+        <Button variant="primary" data-testid="discount-apply" disabled={value() === undefined || !reason()} onClick={() => void apply()}>
           {decision() === "ask_manager" ? app.t("discount.ask") : app.t("discount.apply")}
         </Button>
         <h3>{app.t("discount.comp.title")}</h3>

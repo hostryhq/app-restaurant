@@ -1,7 +1,8 @@
 import type { Computation } from "@hostry/client-core";
+import { formatBasisPoints, formatIst, type BreakdownRow } from "@hostry/ui-kit";
 import { linesOfCheck, lineTotalPaise } from "../domain/lines";
 import { floorView, effectiveTableId, type TableView } from "../domain/table-state";
-import type { BillRequest, Check, CheckPresent, DiningTable, Kot, KotLine, OrderLine, OrderLineCancel, Seating, SeatingMerge, SeatingMove } from "../domain/rows";
+import type { BillRequest, Check, CheckPresent, DiningTable, Kot, KotLine, OpRow, OrderLine, OrderLineCancel, Seating, SeatingMerge, SeatingMove } from "../domain/rows";
 import { previewCheck } from "../data/trading/billing";
 import type { App } from "./app-state";
 
@@ -47,6 +48,40 @@ export function totals(app: App, checkId: string | undefined): { c: Computation;
   } catch {
     return undefined; // no rule set yet on this device: show lines at menu price instead of a wrong tax figure
   }
+}
+
+/** The rows above a total, from the same calculation the bill uses (RS13 totals block, RS15 breakdown). */
+export function totalRows(app: App, c: Computation | undefined): BreakdownRow[] {
+  const r = c?.result;
+  if (!r) return [];
+  const out: BreakdownRow[] = [{ id: "subtotal", label: app.t("tender.subtotal"), amountPaise: r.gross_paise }];
+  const disc = r.line_discount_paise + r.bill_discount_paise;
+  if (disc > 0) {
+    const pct = c.billDiscount?.kind === "percent" ? ` ${formatBasisPoints(c.billDiscount.value)}%` : "";
+    out.push({ id: "discount", label: `${app.t("tender.discount")}${pct}`, amountPaise: -disc });
+  }
+  if (r.service_charge_paise > 0) out.push({ id: "service", label: app.t("tender.service"), amountPaise: r.service_charge_paise });
+  if (r.packing_paise > 0) out.push({ id: "packing", label: app.t("tender.packing"), amountPaise: r.packing_paise });
+  const tax = r.cgst_paise + r.sgst_paise;
+  if (tax > 0) out.push({ id: "tax", label: app.t(c.input.price_mode === "inclusive" ? "tender.tax.included" : "tender.tax"), amountPaise: tax });
+  if (r.round_off_paise !== 0) out.push({ id: "round", label: app.t("tender.roundoff"), amountPaise: r.round_off_paise });
+  return out;
+}
+
+/** How often a check's pre-bill was shown and when last (the time comes from the op that recorded it). */
+export function presentedAt(app: App, checkId: string | undefined): { count: number; time: string } | undefined {
+  if (!checkId) return undefined;
+  const snap = app.snap();
+  const mine = snap.list<CheckPresent>("check_present").filter((p) => p.check_id === checkId);
+  if (mine.length === 0) return undefined;
+  const ids = new Set(mine.map((p) => p.id));
+  const at = snap
+    .list<OpRow>("_op")
+    .filter((o) => o.muts.some((m) => m.e === "check_present" && ids.has(m.id)))
+    .map((o) => o.at)
+    .sort()
+    .at(-1);
+  return { count: mine.length, time: at ? formatIst(at) : "" };
 }
 
 export function menuTotal(lines: readonly OrderLine[]): number {

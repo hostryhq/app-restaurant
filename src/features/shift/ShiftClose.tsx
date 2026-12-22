@@ -34,6 +34,9 @@ export function ShiftClose(): JSX.Element {
     <section data-testid="shiftclose-screen">
       <BackButton />
       <h1>{app.t("shiftclose.title")}</h1>
+      <Button variant="secondary" data-testid="shift-printjobs" onClick={() => app.go({ id: "print" })}>
+        {app.t("print.title")}
+      </Button>
       <Show when={shift()} fallback={<Empty text={result() === undefined ? app.t("shiftclose.none") : app.t("shiftclose.done")} testid="shiftclose-none" />}>
         <p data-testid="shiftclose-counted">{app.t("shiftclose.counted", { amount: formatMoney(countedTotal(counts())) })}</p>
         <BlindCountForm denominations={INR_DENOMINATIONS} counts={counts()} onChange={setCounts} onSubmit={submit} />

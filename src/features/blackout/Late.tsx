@@ -68,7 +68,7 @@ export function Late(): JSX.Element {
         <Input label={app.t("late.book.date")} value={date()} data-testid="book-date" onInput={(e) => setDate(e.currentTarget.value)} />
         <AmountField label={app.t("late.book.total")} valuePaise={total()} onChange={setTotal} data-testid="book-total" />
         <For each={items()}>{(i) => <Stepper label={i.name_en} value={qty()[i.id] ?? 0} min={0} max={99} onChange={(n) => setQty({ ...qty(), [i.id]: n })} data-testid={`book-qty-${i.code}`} />}</For>
-        <Button data-testid="book-save" onClick={save}>
+        <Button variant="primary" data-testid="book-save" onClick={save}>
           {app.t("late.book.save")}
         </Button>
       </Show>

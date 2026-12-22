@@ -2,7 +2,7 @@ import { createMemo, createSignal, For, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { Button, KdsBoard, KdsItemRow, KdsTicket, StationSelect } from "@hostry/ui-kit";
 import { kdsTickets, type KdsTicketView } from "../../domain/kds";
-import type { Kot, KotHandover, KotLine, OrderLine, OrderLineCancel, Station } from "../../domain/rows";
+import type { Kot, KotHandover, KotLine, OrderLine, OrderLineCancel, OrderLineModifier, Station } from "../../domain/rows";
 import { acknowledge, bump, recall, stepItem } from "../../data/trading";
 import { useApp } from "../app-state";
 import { Empty } from "../common";
@@ -22,7 +22,7 @@ export function Kds(): JSX.Element {
     const snap = app.snap();
     const acked = new Set(snap.list<{ kind?: string; kot_id?: string }>("_local").filter((r) => r.kind === "kds_ack").map((r) => r.kot_id as string));
     const codes = station() ? [station() as string] : [];
-    return kdsTickets({ kots: snap.list<Kot>("kot"), lines: snap.list<KotLine>("kot_line"), cancels: snap.list<OrderLineCancel>("order_line_cancel"), orderLines: snap.list<OrderLine>("order_line"), handovers: snap.list<KotHandover>("kot_handover"), acked, stationCodes: codes, nowMs: app.nowMs() });
+    return kdsTickets({ kots: snap.list<Kot>("kot"), lines: snap.list<KotLine>("kot_line"), cancels: snap.list<OrderLineCancel>("order_line_cancel"), orderLines: snap.list<OrderLine>("order_line"), modifiers: snap.list<OrderLineModifier>("order_line_modifier"), handovers: snap.list<KotHandover>("kot_handover"), acked, stationCodes: codes, nowMs: app.nowMs() });
   });
   const pick = (id: string) => {
     const code = id || undefined;
@@ -49,7 +49,7 @@ export function Kds(): JSX.Element {
         <p data-testid={`kds-given-${v.kot.id}`}>{app.t("kds.given")}</p>
       </Show>
       <For each={v.lines}>
-        {(l) => <KdsItemRow id={l.id} qty={l.qty_milli / 1000} name={l.name} {...(l.note ? { note: l.note } : {})} done={l.status === "ready" || l.status === "served"} onToggleDone={() => void app.run(() => stepItem(app.rt.ctx, l.id))} />}
+        {(l) => <KdsItemRow id={l.id} qty={l.qty_milli / 1000} name={l.name} {...(l.variant ? { variant: l.variant } : {})} modifiers={l.modifiers} {...(l.note ? { note: l.note } : {})} status={l.status} done={l.status === "ready" || l.status === "served"} onToggleDone={() => void app.run(() => stepItem(app.rt.ctx, l.id))} />}
       </For>
     </KdsTicket>
   );

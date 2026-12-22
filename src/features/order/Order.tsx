@@ -1,16 +1,21 @@
-import { createMemo, createSignal, For, Show, onCleanup } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Show, onCleanup, onSettled } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { Menu, type LineSelection } from "@hostry/client-core";
 import {
   BillTabs,
   Button,
   CategoryTabs,
+  CheckRow,
   Dialog,
+  formatMoney,
   InlineAlert,
   ItemTile,
   OrderPanel,
+  OrderTypeToggle,
   QuickItemGrid,
+  toasts,
   type OrderLineData,
+  type OrderTotalRow,
   type SentLevel,
   type VegMark,
 } from "@hostry/ui-kit";
@@ -18,10 +23,12 @@ import { parseCodeEntry, shortcutFor, SHORTCUT_SHEET } from "../../domain/keys";
 import type { Check, Item, KotHandover, KotLine, OpRow, OrderLine } from "../../domain/rows";
 import { lineTotalPaise } from "../../domain/lines";
 import { menuFrom, settingsFrom } from "../../data/context";
-import { addLine, billPlease, handover, newCounterCheck, openTableCheck, present, removeDraft, sendKot, setLineQty } from "../../data/trading";
+import { addLine, billPlease, handover, newCounterCheck, openTableCheck, present, removeDiscount, removeDraft, removeServiceCharge, sendKot, setCustomer, setLineQty } from "../../data/trading";
 import { useApp } from "../app-state";
 import { BackButton, Empty } from "../common";
-import { checksOfTable, draftCount, linesOf, totals } from "../selectors";
+import { checksOfTable, draftCount, linesOf, liveChecks, openCounterChecks, presentedAt, totalRows, totals } from "../selectors";
+import { PreBillSheet } from "../billing/PreBillSheet";
+import { CustomerDialog, type Customer } from "./CustomerDialog";
 import { CancelDialog } from "./CancelDialog";
 import { DiscountSheet } from "./DiscountSheet";
 import { ItemSheet } from "./ItemSheet";
@@ -37,7 +44,19 @@ const VEG: Record<string, VegMark | undefined> = { veg: "veg", non_veg: "nonveg"
 export function Order(props: { tableId?: string | undefined; checkId?: string | undefined }): JSX.Element {
   const app = useApp();
   const counter = () => props.tableId === undefined;
-  const [current, setCurrent] = createSignal<string | undefined>(props.checkId);
+  const [current, setCurrentId] = createSignal<string | undefined>(props.checkId ?? (props.tableId === undefined ? app.counterCheck() : undefined));
+  const setCurrent = (id: string | undefined) => {
+    setCurrentId(id);
+    if (counter()) app.setCounterCheck(id);
+  };
+  // Counter or Parcel, and "Already served", are chosen before the first item: the check records them once (RM-C1, RM-O29).
+  const [newType, setNewType] = createSignal<"counter" | "takeaway">("counter");
+  const [newServed, setNewServed] = createSignal<boolean | undefined>(undefined);
+  const [selectedLine, setSelectedLine] = createSignal<string | undefined>(undefined);
+  const [preview, setPreview] = createSignal<string | undefined>(undefined);
+  const [customer, setCustomerOpen] = createSignal(false);
+  const [expanded, setExpanded] = createSignal(false);
+  const [more, setMore] = createSignal(false);
   const [category, setCategory] = createSignal<string | undefined>(undefined);
   const [search, setSearch] = createSignal("");
   const [sheetItem, setSheetItem] = createSignal<string | undefined>(undefined);
@@ -54,12 +73,29 @@ export function Order(props: { tableId?: string | undefined; checkId?: string | 
   // The selected check: explicit choice, else the table's first open check, else none yet.
   const checkId = createMemo(() => {
     const c = current();
-    if (c && app.snap().get<Check>("check", c)?.status === "open") return c;
+    if (c && app.snap().get<Check>("check", c)?.status === "open" && liveChecks(app).some((x) => x.id === c)) return c;
     return counter() ? undefined : checks()[0]?.id;
   });
   const check = createMemo(() => (checkId() ? app.snap().get<Check>("check", checkId()) : undefined));
   const lines = createMemo(() => linesOf(app, checkId()));
   const sum = createMemo(() => totals(app, checkId()));
+  const orderType = () => (check()?.order_type === "takeaway" || (!check() && newType() === "takeaway") ? "takeaway" : "counter");
+  const served = () => {
+    const c = check();
+    if (c) return c.served_only === true;
+    return newServed() ?? (newType() === "counter" && settingsFrom((e) => app.snap().list(e)).served_default_counter);
+  };
+  const selected = createMemo(() => lines().find((l) => l.id === selectedLine()) ?? lines().at(-1));
+  const heldCount = createMemo(() => openCounterChecks(app).filter((c) => c.id !== checkId() && linesOf(app, c.id).length > 0).length);
+  // Keyboard focus belongs in the search field on a counter; on touch screens it would raise the on-screen keyboard.
+  const focusSearch = () => {
+    if (counter() && !(typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches)) searchEl?.focus();
+  };
+  onSettled(() => {
+    // A recalled order becomes the counter's open order.
+    if (counter() && props.checkId) app.setCounterCheck(props.checkId);
+    focusSearch();
+  });
   const tableBilled = createMemo(() => !counter() && checks().length === 0 && app.snap().list<Check>("check").some((c) => c.status === "billed"));
   const categories = createMemo(() => app.snap().list<{ id: string; name_en: string; sort_order: number; status: string }>("category").filter((c) => c.status === "active").sort((a, b) => a.sort_order - b.sort_order));
   const items = createMemo<Item[]>(() => {
@@ -81,7 +117,7 @@ export function Order(props: { tableId?: string | undefined; checkId?: string | 
     if (have) return have;
     let id: string | undefined;
     const ok = await app.run(async () => {
-      id = props.tableId ? (await openTableCheck(app.rt.ctx, props.tableId)).checkId : await newCounterCheck(app.rt.ctx);
+      id = props.tableId ? (await openTableCheck(app.rt.ctx, props.tableId)).checkId : await newCounterCheck(app.rt.ctx, newType(), served());
     });
     if (ok && id) setCurrent(id);
     return id;
@@ -93,7 +129,7 @@ export function Order(props: { tableId?: string | undefined; checkId?: string | 
     const next = chain.then(async () => {
       const id = await ensureCheck();
       if (!id) return;
-      await app.run(() => addLine(app.rt.ctx, id, sel));
+      await app.run(() => addLine(app.rt.ctx, id, sel), setSelectedLine);
     });
     chain = next.catch(() => undefined);
     return next;
@@ -143,6 +179,7 @@ export function Order(props: { tableId?: string | undefined; checkId?: string | 
     const id = checkId();
     if (id) void app.run(() => sendKot(app.rt.ctx, id));
   };
+  const drafts = () => draftCount(lines());
   const pay = (exact = false) => {
     const id = checkId();
     if (!id || lines().length === 0) return;
@@ -151,7 +188,8 @@ export function Order(props: { tableId?: string | undefined; checkId?: string | 
   };
   const doPresent = () => {
     const id = checkId();
-    if (!id) return;
+    if (!id || lines().length === 0) return;
+    if (!printMode()) return void setPreview(id);
     void app.run(
       () => present(app.rt.ctx, id),
       (r) => {
@@ -163,6 +201,47 @@ export function Order(props: { tableId?: string | undefined; checkId?: string | 
     setCurrent(undefined);
     setCategory(undefined);
     setSearch("");
+    setSelectedLine(undefined);
+    setNewType("counter");
+    setNewServed(undefined);
+    focusSearch();
+  };
+  const hold = () => {
+    if (lines().length > 0) newOrder();
+  };
+  // Parcel to be paid at pickup: the kitchen gets its ticket now and the order waits with the held ones (RM-C6).
+  const payLater = () => {
+    const id = checkId();
+    if (!id || lines().length === 0) return;
+    if (drafts() === 0 || served()) return newOrder();
+    void app.run(() => sendKot(app.rt.ctx, id), newOrder);
+  };
+  const saveCustomer = async (c: Customer) => {
+    const id = await ensureCheck();
+    if (id && (await app.run(() => setCustomer(app.rt.ctx, id, c)))) setCustomerOpen(false);
+  };
+  const onNewBill = (id: string) => {
+    setCurrent(id);
+    setSelectedLine(undefined);
+    const n = /(\d+)$/.exec(app.snap().get<Check>("check", id)?.label ?? "")?.[1] ?? String(checks().length);
+    toasts.show(app.t("order.newbill.added", { n }));
+  };
+
+  /** Selected-line keys (UX-13). True when the key was one of them, so it is not typed into the empty search field. */
+  const lineKey = (e: KeyboardEvent): boolean => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return false;
+    const l = selected();
+    if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+      const all = lines();
+      const i = all.findIndex((x) => x.id === l?.id) + (e.key === "ArrowUp" ? -1 : 1);
+      setSelectedLine(all[Math.max(0, Math.min(all.length - 1, i))]?.id);
+    } else if (e.key === "+" || e.key === "-") {
+      if (l?.state === "draft") void app.run(() => setLineQty(app.rt.ctx, l.id, l.qty_milli + (e.key === "+" ? 1000 : -1000)));
+    } else if (e.key === "Delete") {
+      if (l?.state === "draft") void app.run(() => removeDraft(app.rt.ctx, l.id));
+      else if (l) setCancelLine(l.id);
+    } else return false;
+    return true;
   };
 
   const onKey = (e: KeyboardEvent) => {
@@ -170,12 +249,15 @@ export function Order(props: { tableId?: string | undefined; checkId?: string | 
     const target = e.target as HTMLElement | null;
     const inField = target?.tagName === "INPUT" || target?.tagName === "TEXTAREA";
     const a = shortcutFor(e, inField);
-    if (!a) return;
+    if (!a) {
+      if (!inField && !e.defaultPrevented && !document.querySelector('[role="dialog"]') && !target?.closest?.('[role="radiogroup"]') && lineKey(e)) e.preventDefault();
+      return;
+    }
     e.preventDefault();
     if (a === "new_order") newOrder();
     else if (a === "search") searchEl?.focus();
-    else if (a === "discount" && app.can("bill.discount.apply")) setDiscount(true);
-    else if (a === "hold") newOrder();
+    else if (a === "discount" && app.can("bill.discount.apply") && lines().length > 0) setDiscount(true);
+    else if (a === "hold") hold();
     else if (a === "held") app.go({ id: "held" });
     else if (a === "pay") pay(false);
     else if (a === "exact_cash") pay(true);
@@ -190,7 +272,34 @@ export function Order(props: { tableId?: string | undefined; checkId?: string | 
   document.addEventListener("keydown", onKey);
   onCleanup(() => document.removeEventListener("keydown", onKey));
 
-  const billTabs = createMemo(() => checks().map((c, i) => ({ id: c.id, label: c.label ?? app.t("order.bill", { n: i + 1 }), totalPaise: totals(app, c.id)?.total ?? 0 })));
+  const billTabs = createMemo(() =>
+    checks().map((c, i) => {
+      const shown = presentedAt(app, c.id);
+      return { id: c.id, label: c.label ?? app.t("order.bill", { n: i + 1 }), totalPaise: totals(app, c.id)?.total ?? 0, ...(shown ? { note: app.t("order.prebill.tab", { n: shown.count }) } : {}) };
+    }),
+  );
+  const total = () => sum()?.total ?? lines().reduce((s, l) => s + lineTotalPaise(l), 0);
+  const panelTotals = createMemo<OrderTotalRow[]>(() => {
+    const id = checkId();
+    const open = check()?.status === "open";
+    return totalRows(app, sum()?.c).map((r) => {
+      if (id && open && r.id === "discount" && sum()?.c.billDiscount && app.can("bill.discount.apply")) {
+        return { ...r, removeLabel: app.t("order.discount.remove"), onRemove: () => void app.run(() => removeDiscount(app.rt.ctx, id)) };
+      }
+      if (id && open && r.id === "service" && app.can("bill.service_charge.remove")) {
+        return { ...r, removeLabel: app.t("order.service.remove"), onRemove: () => void app.run(() => removeServiceCharge(app.rt.ctx, id)) };
+      }
+      return r;
+    });
+  });
+
+  // Focus returns to the search field when the last dialog or sheet of this screen closes (UX-13).
+  createEffect(
+    () => Boolean(sheetItem() || cancelLine() || discount() || help() || customer() || preview()),
+    (open, wasOpen) => {
+      if (wasOpen && !open) setTimeout(focusSearch);
+    },
+  );
   const printMode = () => settingsFrom((e) => app.snap().list(e)).number_at === "print";
   const title = () => (counter() ? app.t("counter.title") : (table() as { name?: string } | undefined)?.name ?? "");
   const tokenLabel = () => (check()?.token_no ? app.t("counter.token", { n: check()?.token_no ?? 0 }) : "");
@@ -214,7 +323,7 @@ export function Order(props: { tableId?: string | undefined; checkId?: string | 
   };
 
   return (
-    <section class="app-order" data-testid={counter() ? "counter-screen" : "order-screen"}>
+    <section class={`app-order${expanded() ? " app-order--expanded" : ""}`} data-testid={counter() ? "counter-screen" : "order-screen"}>
       <header class="app-order__head">
         <Show when={!counter()}>
           <BackButton />
@@ -227,12 +336,41 @@ export function Order(props: { tableId?: string | undefined; checkId?: string | 
           </Button>
         </Show>
         <Show when={counter()}>
-          <Button variant="secondary" data-testid="new-order" onClick={newOrder}>
-            {app.t("counter.new")}
+          <OrderTypeToggle
+            label={app.t("counter.type")}
+            options={(["counter", "takeaway"] as const).map((k) => ({ id: k, label: app.t(`counter.type.${k}`), disabled: check() !== undefined && orderType() !== k }))}
+            selected={orderType()}
+            onSelect={(k) => {
+              setNewType(k as "counter" | "takeaway");
+              setNewServed(undefined);
+            }}
+          />
+          <CheckRow label={app.t("counter.served")} checked={served()} disabled={check() !== undefined} data-testid="order-served" onChange={setNewServed} />
+          <Button class="app-more-button" aria-expanded={more() ? "true" : "false"} data-testid="counter-more" onClick={() => setMore(!more())}>
+            {app.t("counter.more")}
           </Button>
-          <Button variant="secondary" data-testid="open-held" onClick={() => app.go({ id: "held" })}>
-            {app.t("held.title")}
-          </Button>
+          <div class={`app-counter-nav${more() ? " app-counter-nav--open" : ""}`} data-testid="counter-nav">
+            <Show when={app.can("order.create")}>
+              <Button data-testid="open-held" onClick={() => app.go({ id: "held" })}>
+                {app.t("counter.held", { n: heldCount() })}
+              </Button>
+            </Show>
+            <Show when={app.can("bill.reprint")}>
+              <Button data-testid="open-bills" onClick={() => app.go({ id: "bills" })}>
+                {app.t("counter.bills")}
+              </Button>
+            </Show>
+            <Show when={app.can("shift.close")}>
+              <Button data-testid="open-shift" onClick={() => app.go({ id: "shiftclose" })}>
+                {app.t("counter.shift")}
+              </Button>
+            </Show>
+            <Show when={app.jobs().length > 0 && app.can("bill.reprint")}>
+              <Button data-testid="open-print" onClick={() => app.go({ id: "print" })}>
+                {app.t("counter.printjobs", { n: app.jobs().length })}
+              </Button>
+            </Show>
+          </div>
         </Show>
       </header>
 
@@ -276,7 +414,7 @@ export function Order(props: { tableId?: string | undefined; checkId?: string | 
                   e.preventDefault();
                   e.stopPropagation();
                   submitCode();
-                }
+                } else if (counter() && search() === "" && lineKey(e)) e.preventDefault();
               }}
             />
           </label>
@@ -304,72 +442,113 @@ export function Order(props: { tableId?: string | undefined; checkId?: string | 
           </QuickItemGrid>
         </div>
 
-        <OrderPanel
-          label={app.t("order.panel")}
-          lines={panelLines()}
-          totalPaise={sum()?.total ?? lines().reduce((s, l) => s + lineTotalPaise(l), 0)}
-          empty={<Empty text={app.t("order.empty")} testid="order-empty" />}
-          onQtyChange={(id, q) => void app.run(() => setLineQty(app.rt.ctx, id, q * 1000))}
-          onRemove={(id) => void app.run(() => removeDraft(app.rt.ctx, id))}
-          actions={
-            <>
-              <Show when={draftCount(lines()) > 0}>
-                <Button data-testid="send" onClick={sendNow}>
-                  {app.t("order.send", { n: draftCount(lines()) })}
-                </Button>
-              </Show>
-              <Show when={!counter() && lines().length > 0 && app.can("bill.request") && !app.can("bill.finalize")}>
-                <Button
-                  variant="secondary"
-                  data-testid="bill-please"
-                  onClick={() => {
-                    const id = checkId();
-                    if (id) void app.run(() => billPlease(app.rt.ctx, id));
-                  }}
-                >
-                  {app.t("order.billplease")}
-                </Button>
-              </Show>
-              <Show when={lines().length > 0 && app.can("bill.present")}>
-                <Button variant="secondary" data-testid="present" onClick={doPresent}>
-                  {printMode() ? app.t("order.printbill") : app.t("order.present")}
-                </Button>
-              </Show>
-              <Show when={lines().length > 0 && app.can("bill.discount.apply")}>
-                <Button variant="secondary" data-testid="discount" onClick={() => setDiscount(true)}>
-                  {app.t("order.discount")}
-                </Button>
-              </Show>
-              <Show when={lines().length > 0 && app.can("bill.finalize")}>
-                <Button data-testid="pay" onClick={() => pay(false)}>
-                  {app.t("order.pay")}
-                </Button>
-              </Show>
-            </>
-          }
-        />
-        <ul class="app-order__cancel" aria-label={app.t("order.sent.title")}>
-          <For each={sentLines()}>
-            {(l) => (
-              <li>
-                <Button variant="secondary" data-testid={`cancel-line-${l.id}`} onClick={() => setCancelLine(l.id)}>
-                  {app.t("order.cancelitem", { item: l.name })}
-                </Button>
-              </li>
-            )}
-          </For>
-        </ul>
+        <div class="app-order__panel">
+          <OrderPanel
+            label={app.t("order.panel")}
+            {...(!counter() && billTabs().length > 0 ? { title: billTabs().find((x) => x.id === checkId())?.label ?? "" } : {})}
+            lines={panelLines()}
+            totals={panelTotals()}
+            totalPaise={total()}
+            selectedId={counter() ? selected()?.id : undefined}
+            empty={<Empty text={app.t("order.empty")} testid="order-empty" />}
+            onQtyChange={(id, q) => void app.run(() => setLineQty(app.rt.ctx, id, q * 1000))}
+            onRemove={(id) => void app.run(() => removeDraft(app.rt.ctx, id))}
+            extra={
+              <ul class="app-order__cancel" aria-label={app.t("order.sent.title")}>
+                <For each={sentLines()}>
+                  {(l) => (
+                    <li>
+                      <Button variant="secondary" data-testid={`cancel-line-${l.id}`} onClick={() => setCancelLine(l.id)}>
+                        {app.t("order.cancelitem", { item: l.name })}
+                      </Button>
+                    </li>
+                  )}
+                </For>
+              </ul>
+            }
+          />
+        </div>
       </div>
 
+      <button type="button" class="app-order__summary" aria-expanded={expanded() ? "true" : "false"} data-testid="order-summary" onClick={() => setExpanded(!expanded())}>
+        {app.t("order.summary", { n: lines().reduce((s, l) => s + l.qty_milli / 1000, 0), amount: formatMoney(total()) })}
+      </button>
+      <div class="app-order__bar" data-testid="order-actions">
+        <Show when={counter()}>
+          <Button keyHint="F2" data-testid="new-order" onClick={newOrder}>
+            {app.t("counter.new")}
+          </Button>
+        </Show>
+        <Show when={drafts() > 0 && !(counter() && served())}>
+          <Button variant={counter() ? "secondary" : "primary"} size="large" data-testid="send" onClick={sendNow}>
+            {app.t("order.send", { n: drafts() })}
+          </Button>
+        </Show>
+        <Show when={counter()}>
+          <Button keyHint="F5" data-testid="hold" disabled={lines().length === 0} onClick={hold}>
+            {app.t("counter.hold")}
+          </Button>
+        </Show>
+        <Show when={!counter() && lines().length > 0 && app.can("bill.request") && !app.can("bill.finalize")}>
+          <Button
+            variant={drafts() > 0 ? "secondary" : "primary"}
+            size="large"
+            data-testid="bill-please"
+            onClick={() => {
+              const id = checkId();
+              if (id) void app.run(() => billPlease(app.rt.ctx, id));
+            }}
+          >
+            {app.t("order.billplease")}
+          </Button>
+        </Show>
+        <Show when={lines().length > 0 && app.can("bill.present")}>
+          <Button variant="secondary" data-testid="present" onClick={doPresent}>
+            {printMode() ? app.t("order.printbill") : app.t("order.present")}
+          </Button>
+        </Show>
+        <Show when={(counter() || lines().length > 0) && app.can("bill.discount.apply")}>
+          <Button {...(counter() ? { keyHint: "F4" } : {})} data-testid="discount" disabled={lines().length === 0} onClick={() => setDiscount(true)}>
+            {app.t("order.discount")}
+          </Button>
+        </Show>
+        <Show when={counter() && app.can("bill.customer_details.edit")}>
+          <Button data-testid="customer" onClick={() => setCustomerOpen(true)}>
+            {app.t("counter.customer")}
+          </Button>
+        </Show>
+        <Show when={counter() && orderType() === "takeaway"}>
+          <Button data-testid="pay-later" disabled={lines().length === 0} onClick={payLater}>
+            {app.t("counter.paylater")}
+          </Button>
+        </Show>
+        <Show when={(counter() || lines().length > 0) && app.can("bill.finalize")}>
+          <Button
+            variant={counter() || drafts() === 0 ? "primary" : "secondary"}
+            size="large"
+            class="app-order__pay"
+            {...(counter() ? { keyHint: "F8" } : {})}
+            data-testid="pay"
+            disabled={lines().length === 0}
+            onClick={() => pay(false)}
+          >
+            {app.t("order.pay")}
+          </Button>
+        </Show>
+      </div>
+
+      <PreBillSheet checkId={preview()} onClose={() => setPreview(undefined)} onPay={() => pay(false)} />
+      <CustomerDialog open={customer()} check={check()} onSave={(c) => void saveCustomer(c)} onClose={() => setCustomerOpen(false)} />
       <ItemSheet itemId={sheetItem()} onClose={() => setSheetItem(undefined)} onAdd={(sel) => void add(sel).then(() => setSheetItem(undefined))} />
       <CancelDialog lineId={cancelLine()} onClose={() => setCancelLine(undefined)} />
       <Show when={checkId()}>
         <DiscountSheet checkId={checkId() as string} open={discount()} onClose={() => setDiscount(false)} />
-        <TableActions open={actions()} onClose={() => setActions(false)} checkId={checkId() as string} seatingId={check()?.seating_id} />
+        <TableActions open={actions()} onClose={() => setActions(false)} onNewBill={onNewBill} checkId={checkId() as string} seatingId={check()?.seating_id} />
       </Show>
       <Dialog open={unsent()} title={app.t("pay.unsent.title")} onClose={() => setUnsent(false)} data-testid="unsent-dialog">
         <p>{app.t("pay.unsent.body", { n: draftCount(lines()) })}</p>
         <Button
+          variant="primary"
           data-testid="unsent-send-pay"
           onClick={() => {
             const id = checkId();

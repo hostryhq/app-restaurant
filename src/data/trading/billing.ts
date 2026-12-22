@@ -145,13 +145,13 @@ export async function present(ctx: TradingCtx, checkId: string, mode: "printed" 
 
 export const validGstin = (g: string): boolean => GSTIN_RE.test(g.trim().toUpperCase());
 
-export async function setCustomer(ctx: TradingCtx, checkId: string, c: { name?: string; gstin?: string }): Promise<void> {
+export async function setCustomer(ctx: TradingCtx, checkId: string, c: { name?: string; phone?: string; gstin?: string }): Promise<void> {
   need(ctx, "bill.customer_details.edit");
   if (c.gstin && !validGstin(c.gstin)) throw new TradingError("bad_gstin");
   await ctx.data.write({
     intent: "bill.customer_details.edit",
     // customer_name and customer_gstin are pii fields of `check`: the engine moves them out of the op body by schema.
-    build: () => [{ e: "check", id: checkId, k: "set", f: { ...(c.name !== undefined ? { customer_name: c.name } : {}), ...(c.gstin ? { customer_gstin: c.gstin.trim().toUpperCase() } : {}) } }],
+    build: () => [{ e: "check", id: checkId, k: "set", f: { ...(c.name !== undefined ? { customer_name: c.name } : {}), ...(c.phone !== undefined ? { customer_phone: c.phone } : {}), ...(c.gstin ? { customer_gstin: c.gstin.trim().toUpperCase() } : {}) } }],
   });
 }
 
@@ -189,6 +189,13 @@ export async function applyDiscount(ctx: TradingCtx, o: { checkId: string; kind:
   return decision;
 }
 
+/** Take the bill discount off again (RS13 totals block): a zero discount under `bill.discount.apply`. */
+export async function removeDiscount(ctx: TradingCtx, checkId: string): Promise<void> {
+  need(ctx, "bill.discount.apply");
+  if (checkOf((e) => ctx.data.snapshot().list(e), checkId).status !== "open") throw new TradingError("not_open", checkId);
+  await ctx.data.write({ intent: "bill.discount.apply", build: () => [{ e: "check", id: checkId, k: "set", f: { discount_kind: "percent", discount_value: 0 } }] });
+}
+
 /** Comp a line (RM-D3): needs `bill.line.comp` or a manager's approval. */
 export async function compLine(ctx: TradingCtx, o: { lineId: string; reasonCodeId: string; approvalId?: string }): Promise<void> {
   need(ctx, "bill.line.comp", o.approvalId);
@@ -217,7 +224,8 @@ export async function settle(ctx: TradingCtx, checkId: string, o: { payments: Pa
   requireDay(list0);
   if (o.customerGstin && !validGstin(o.customerGstin)) throw new TradingError("bad_gstin");
 
-  if (check0.order_type !== "dine_in") {
+  // "Already served, bill only" (RM-O29) never creates a kitchen ticket.
+  if (check0.order_type !== "dine_in" && !check0.served_only) {
     const drafts = snap0.list<OrderLine>("order_line").filter((l) => l.check_id === checkId && l.state === "draft" && liveQty(l, snap0.list<OrderLineCancel>("order_line_cancel")) > 0);
     if (drafts.length) await sendKot(ctx, checkId);
   }

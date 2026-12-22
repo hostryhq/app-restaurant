@@ -142,7 +142,7 @@ export function Credit(props: { billId: string }): JSX.Element {
         <p data-testid="refund-usecredit">{app.t("credit.refund.usecredit")}</p>
       </Show>
       <ReasonChips label={app.t("credit.reason")} reasons={reasons()} selected={reason()} onSelect={setReason} />
-      <Button data-testid="credit-submit" disabled={!reason() || (mode() === "rebill" && gstinBad()) || (mode() === "refund" && (!payment() || refundPaise() < 1))} onClick={() => void submit()}>
+      <Button variant="danger" data-testid="credit-submit" disabled={!reason() || (mode() === "rebill" && gstinBad()) || (mode() === "refund" && (!payment() || refundPaise() < 1))} onClick={() => void submit()}>
         {app.t({ credit: "credit.submit", rebill: "credit.rebill.submit", reopen: "credit.reopen.submit", refund: "credit.refund.submit" }[mode()])}
       </Button>
     </section>

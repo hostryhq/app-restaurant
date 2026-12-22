@@ -64,7 +64,12 @@ export async function mountApp(o: WorldOptions & { signedIn?: keyof typeof IDS; 
       keys = 0;
     },
     async tap(id) {
-      const el = await find(id);
+      // A person cannot tap a disabled button: wait until it is enabled (counter Pay and Discount wait for the first line).
+      const el = await until(() => {
+        const e = byId(id) as HTMLButtonElement;
+        if (e.disabled) throw new Error(`${id} is disabled`);
+        return e;
+      });
       taps++;
       fireEvent.click(el);
       flush();

@@ -105,7 +105,7 @@ export function Shell(props: { children?: JSX.Element }): JSX.Element {
       }
     >
       {props.children}
-      <Show when={modes().length > 1}>
+      <Show when={modes().length > 1 && app.view().id !== "tender"}>
         <nav class="app-modebar">
           <ModeBar label={app.t("mode.label")} modes={modes()} selected={app.mode()} onSelect={(id) => app.setMode(id as Mode)} data-testid="mode-bar" />
         </nav>

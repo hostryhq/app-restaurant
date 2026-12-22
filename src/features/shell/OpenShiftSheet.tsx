@@ -15,9 +15,11 @@ export function OpenShiftSheet(props: { open: boolean; onOpened: () => void; onC
   const value = () => float() ?? last();
   return (
     <Dialog open={props.open} title={app.t("shift.open.title")} onClose={props.onClose} data-testid="open-shift-sheet">
-      <AmountField label={app.t("shift.open.float")} valuePaise={value()} onChange={setFloat} data-testid="shift-float" />
+      <AmountField label={app.t("shift.open.float")} valuePaise={value()} onChange={setFloat} captureKeys data-testid="shift-float" />
       <p data-testid="shift-float-last">{app.t("shift.open.float.last")}</p>
       <Button
+        variant="primary"
+        size="large"
         data-testid="shift-open-submit"
         onClick={() =>
           void app.run(

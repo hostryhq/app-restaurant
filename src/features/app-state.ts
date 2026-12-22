@@ -55,6 +55,9 @@ export type App = {
   view: Accessor<View>;
   go(v: View): void;
   back(): void;
+  /** The order open on the counter: it stays when the cashier visits Pay, Bills or Shift and comes back. */
+  counterCheck: Accessor<string | undefined>;
+  setCounterCheck(id: string | undefined): void;
   can(permission: string): boolean;
   /** Optional feature offered by the entitlement snapshot (no snapshot: none). Core billing is never asked. */
   feature(key: string): boolean;
@@ -104,6 +107,7 @@ export function createApp(rt: Runtime, t: Translator["t"], initial?: { session?:
   const [mode, setModeSig] = createSignal<Mode>(initialMode);
   const [stack, setStack] = createSignal<View[]>([defaultView(initialMode)]);
   const [proof, setProof] = createSignal<ProofRequest | undefined>(undefined);
+  const [counterCheck, setCounterCheck] = createSignal<string | undefined>(undefined);
   let proofResolve: ((r: ProofResult) => void) | undefined;
   let lastActive = rt.now();
 
@@ -149,6 +153,8 @@ export function createApp(rt: Runtime, t: Translator["t"], initial?: { session?:
     jobs,
     late,
     mode,
+    counterCheck,
+    setCounterCheck: (id) => void setCounterCheck(id),
     setMode(m) {
       setModeSig(m);
       setStack([defaultView(m)]);

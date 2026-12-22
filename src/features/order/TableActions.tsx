@@ -12,7 +12,7 @@ type Step = "menu" | "split" | "move" | "target" | "movetable" | "mergetables" |
  * RS09 table actions, with RS10 (select lines) and RS11 (pick a bill or table). Each action appears only when the member holds
  * its permission. A merge of bills names the discount it drops before it happens (AC 59).
  */
-export function TableActions(props: { open: boolean; onClose: () => void; checkId: string; seatingId: string | undefined }): JSX.Element {
+export function TableActions(props: { open: boolean; onClose: () => void; onNewBill: (checkId: string) => void; checkId: string; seatingId: string | undefined }): JSX.Element {
   const app = useApp();
   const [step, setStep] = createSignal<Step>("menu");
   const [sel, setSel] = createSignal<Selection>({});
@@ -38,13 +38,17 @@ export function TableActions(props: { open: boolean; onClose: () => void; checkI
   const cancelReasons = createMemo(() => app.snap().list<ReasonCode>("reason_code").filter((r) => r.purpose === "cancel" && r.active).map((r) => ({ id: r.id, label: app.t(r.label_key) })));
   const done = (ok: boolean) => ok && props.onClose();
   const picked = () => Object.keys(sel()).length > 0;
+  const opened = (checkId: string) => {
+    props.onNewBill(checkId);
+    props.onClose();
+  };
 
   return (
     <Dialog open={props.open} title={app.t("actions.title")} onClose={props.onClose} data-testid="table-actions-dialog">
       <Show when={step() === "menu"}>
         <div class="app-actions">
           <Show when={app.can("bill.new") && props.seatingId}>
-            <Button variant="secondary" data-testid="act-newbill" onClick={() => void app.run(() => newBill(app.rt.ctx, props.seatingId as string), () => props.onClose())}>
+            <Button variant="secondary" data-testid="act-newbill" onClick={() => void app.run(() => newBill(app.rt.ctx, props.seatingId as string), opened)}>
               {app.t("actions.newbill")}
             </Button>
           </Show>
@@ -90,12 +94,13 @@ export function TableActions(props: { open: boolean; onClose: () => void; checkI
         <LineSelectList label={app.t("select.title")} lines={selectable()} selection={sel()} onChange={setSel} />
         <Show when={step() === "split"}>
           <Button
+            variant="primary"
             data-testid="split-confirm"
             disabled={!picked()}
             onClick={() =>
               void app.run(
                 () => splitBill(app.rt.ctx, props.checkId, selMilli()),
-                () => props.onClose(),
+                opened,
               )
             }
           >
@@ -103,7 +108,7 @@ export function TableActions(props: { open: boolean; onClose: () => void; checkI
           </Button>
         </Show>
         <Show when={step() === "move"}>
-          <Button data-testid="move-next" disabled={!picked()} onClick={() => setStep("target")}>
+          <Button variant="primary" data-testid="move-next" disabled={!picked()} onClick={() => setStep("target")}>
             {app.t("select.next")}
           </Button>
         </Show>
@@ -168,9 +173,10 @@ export function TableActions(props: { open: boolean; onClose: () => void; checkI
         </For>
         <Show when={pendingMerge()}>
           <p data-testid="merge-warning">
-            {app.snap().get<Check>("check", pendingMerge())?.discount_kind ? app.t("mergebills.drops") : app.t("mergebills.confirm")}
+            {app.snap().get<Check>("check", pendingMerge())?.discount_value ? app.t("mergebills.drops") : app.t("mergebills.confirm")}
           </p>
           <Button
+            variant="primary"
             data-testid="merge-confirm"
             onClick={() => void app.run(() => mergeBills(app.rt.ctx, props.checkId, pendingMerge() as string), () => props.onClose())}
           >

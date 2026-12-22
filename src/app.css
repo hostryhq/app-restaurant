@@ -16,3 +16,66 @@
 .app-kds-alert { border: var(--hy-border-width-strong) solid var(--hy-color-danger); padding: var(--hy-space-2); color: var(--hy-color-danger); }
 .hy-empty-line { color: var(--hy-color-text-muted); }
 section[data-testid] { display: grid; gap: var(--hy-space-3); padding: var(--hy-space-3); align-content: start; }
+.app-selected.hy-btn { background: var(--hy-selection-bg); color: var(--hy-selection-fg); border: var(--hy-border-width-strong) solid var(--hy-selection-border); font-weight: 700; }
+
+/* RS04 / RS13 (UX-4): header, scrolling items, pinned summary and action bar. Only tab rows scroll sideways. */
+.hy-shell:has(.app-order), .hy-shell:has(.app-tender) { height: 100vh; height: 100dvh; min-height: 0; }
+.hy-shell__main:has(> .app-order), .hy-shell__main:has(> .app-tender) { display: flex; flex-direction: column; min-height: 0; padding: 0; }
+section.app-order { display: flex; flex-direction: column; flex: 1; gap: var(--hy-space-2); min-width: 0; min-height: 0; padding: var(--hy-space-2); }
+.app-order > * { flex: none; min-width: 0; }
+.app-order__head h1, .app-tender__head h1 { margin: 0; font-size: var(--hy-font-size-lg); }
+.app-order > .app-order__body { flex: 1; min-height: 0; grid-template-columns: minmax(0, 1fr) clamp(240px, 40%, 400px); grid-template-rows: minmax(0, 1fr); }
+.app-order__menu { display: flex; flex-direction: column; gap: var(--hy-space-2); min-width: 0; min-height: 0; }
+.app-order__menu > .hy-item-grid { flex: 1; min-height: 0; overflow-y: auto; align-content: start; }
+.app-order__panel { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.app-order__panel > .hy-order-panel { flex: 1; }
+.app-order__cancel { list-style: none; margin: 0; padding: 0; }
+.app-order__bar { display: flex; flex-wrap: wrap; gap: var(--hy-space-2); }
+.app-order__bar > .app-order__pay { margin-inline-start: auto; min-width: 12rem; }
+.app-order__summary { display: none; }
+/* A toast never covers the pinned summary and action bar. */
+.hy-shell:has(.app-order) .hy-toast-region { bottom: calc(var(--hy-size-touch-primary-action) * 2 + var(--hy-space-8)); }
+.app-counter-nav { display: flex; flex-wrap: wrap; gap: var(--hy-space-2); }
+@media (min-width: 960px) { .app-more-button.hy-btn { display: none; } }
+@media (max-width: 959px) { .app-counter-nav:not(.app-counter-nav--open) { display: none; } }
+@media (max-width: 599px) {
+  /* A one-row header and a compact order head leave the room to the item tiles (UX-4). */
+  .app-header { flex-wrap: nowrap; gap: var(--hy-space-2); font-size: var(--hy-font-size-sm); }
+  .app-header .app-chip, .app-header .app-chip * { white-space: nowrap; }
+  .app-header__biz { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .app-order__head { gap: var(--hy-space-1) var(--hy-space-2); }
+  [data-testid="counter-screen"] .app-order__head h1, .app-order__menu .hy-field > label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .app-order__menu [role="radiogroup"] { overflow-y: hidden; }
+  .app-order > .app-order__body { display: flex; flex-direction: column; }
+  .app-order__body > * { flex: 1; }
+  .app-order:not(.app-order--expanded) .app-order__panel, .app-order--expanded .app-order__menu { display: none; }
+  .app-order__summary { display: block; min-height: var(--hy-size-touch-comfortable); border: var(--hy-border-width) solid var(--hy-color-border); border-radius: var(--hy-radius-md); background: var(--hy-color-surface); color: var(--hy-color-text); font: inherit; font-weight: 700; }
+  .app-order__bar > .hy-btn { flex: 1 1 auto; }
+  .app-order__bar > .app-order__pay { margin-inline-start: 0; min-width: 0; }
+}
+@media (max-width: 599px) and (pointer: coarse) {
+  .hy-shell:has(.app-order__menu input:focus) :is(.app-order__summary, .app-modebar) { display: none; }
+}
+
+/* RS15 (UX-7): two columns from 600 px that fit 1366 x 650 with no page scroll. */
+.hy-shell:has(.app-tender) .app-header { padding-block: var(--hy-space-1); }
+section.app-tender { display: flex; flex-direction: column; flex: 1; gap: var(--hy-space-2); min-height: 0; padding: var(--hy-space-2) var(--hy-space-3); }
+.app-tender__head { display: flex; align-items: center; gap: var(--hy-space-3); }
+.app-tender__due { margin: 0 0 0 auto; font-size: var(--hy-font-size-total-display); font-weight: var(--hy-font-weight-total-display); }
+.app-tender__grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); flex: 1; gap: var(--hy-space-4); min-height: 0; }
+.app-tender__bill, .app-tender__pay { display: flex; flex-direction: column; gap: var(--hy-space-2); min-width: 0; min-height: 0; overflow-y: auto; }
+.app-tender__pay > * { flex: none; }
+.app-tender__pay .hy-amount { gap: var(--hy-space-1); }
+.app-tender__pay .hy-numpad { gap: var(--hy-space-1); }
+.app-tender__line { display: flex; justify-content: space-between; gap: var(--hy-space-3); }
+.app-tender__cash { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--hy-space-2); }
+.app-tender__change { margin: 0; font-size: var(--hy-font-size-2xl); font-weight: 700; }
+.app-tender__short { margin: 0; color: var(--hy-color-danger); font-weight: 700; }
+.app-tender__primary { display: grid; position: sticky; bottom: 0; background: var(--hy-color-bg); }
+@media (max-width: 599px) {
+  .app-tender__grid { display: flex; flex-direction: column; overflow-y: auto; }
+  .app-tender__bill { order: 2; flex: none; overflow: visible; }
+  .app-tender__pay { flex: none; overflow: visible; }
+  .app-tender__due { font-size: var(--hy-font-size-xl); }
+}
+@media (min-width: 600px) { .app-tender__bill details[data-testid="tender-details"] > summary { display: none; } }

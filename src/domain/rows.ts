@@ -24,7 +24,9 @@ export type Check = Base & {
   service_charge_removed?: boolean;
   packing_charge_removed?: boolean;
   customer_name?: string;
+  customer_phone?: string;
   customer_gstin?: string;
+  served_only?: boolean;
   waiter_id?: string;
   held?: boolean;
 };
@@ -53,6 +55,7 @@ export type OrderLine = Base & {
   comp_reason_code_id?: string;
   added_at?: string;
 };
+export type OrderLineModifier = Base & { order_line_id: string; name: string };
 export type OrderLineCancel = Base & { order_line_id: string; kind: "void" | "cancel" | "grace_cancel"; qty_milli: number; reason_code_id?: string; kot_id?: string; wastage?: boolean };
 export type Kot = Base & {
   check_id: string;

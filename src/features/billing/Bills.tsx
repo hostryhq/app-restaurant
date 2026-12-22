@@ -32,7 +32,7 @@ export function Bills(): JSX.Element {
           <For each={bills()}>
             {(b) => (
               <li>
-                <Button variant={selected() === b.id ? "primary" : "secondary"} data-testid={`bill-row-${b.number}`} onClick={() => setSelected(b.id)}>
+                <Button class={selected() === b.id ? "app-selected" : ""} aria-pressed={selected() === b.id ? "true" : "false"} data-testid={`bill-row-${b.number}`} onClick={() => setSelected(b.id)}>
                   {b.number} - {formatMoney(b.total_paise)} {due(b) > 0 ? `- ${app.t("bills.unpaid")}` : ""} {credited(b) ? `- ${app.t("bills.credited")}` : ""}
                 </Button>
               </li>
