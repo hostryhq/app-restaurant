@@ -27,17 +27,24 @@ export function ShiftClose(): JSX.Element {
     </Button>
   );
 
+  // One count at a time: a second submit before the first write lands is ignored.
+  let busy = false;
   const submit = () => {
     const s = shift();
-    if (!s) return;
-    void app.run(
-      () => closeShift(app.rt.ctx, s.id, countedTotal(counts())),
-      (r) => {
-        setResult(r.variancePaise);
-        setCounting(false);
-        toasts.show(app.t("shiftclose.done"));
-      },
-    );
+    if (!s || busy) return;
+    busy = true;
+    void app
+      .run(
+        () => closeShift(app.rt.ctx, s.id, countedTotal(counts())),
+        (r) => {
+          setResult(r.variancePaise);
+          setCounting(false);
+          toasts.show(app.t("shiftclose.done"));
+        },
+      )
+      .then(() => {
+        busy = false;
+      });
   };
 
   return (

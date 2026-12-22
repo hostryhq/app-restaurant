@@ -79,7 +79,16 @@ export function DayClose(): JSX.Element {
 
   const late = createMemo(() => lateDays((e) => app.snap().list(e)));
 
-  const close = () => void app.run(() => closeDay(app.rt.ctx), (r) => (setZ(r), toasts.show(app.t("dayclose.done", { z: r.zNumber }))));
+  let busy = false;
+  const close = () => {
+    if (busy) return;
+    busy = true;
+    void app
+      .run(() => closeDay(app.rt.ctx), (r) => (setZ(r), toasts.show(app.t("dayclose.done", { z: r.zNumber }))))
+      .then(() => {
+        busy = false;
+      });
+  };
 
   return (
     <section data-testid="dayclose-screen">

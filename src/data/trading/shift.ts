@@ -66,10 +66,14 @@ export async function closeShift(ctx: TradingCtx, shiftId: string, countedPaise:
   const variance = o.force ? 0 : countedPaise - expected;
   await ctx.data.write({
     intent: any ? "shift.close.any" : "shift.close",
-    build: (b) => [
+    build: (b) => {
+      // Read again inside the write: a second submit of the same count records nothing.
+      if ((b.list("shift") as Shift[]).find((x) => x.id === shiftId)?.status !== "open") throw new TradingError("not_open", shiftId);
+      return [
       { e: "shift", id: shiftId, k: "rank", f: { status: "closed" } },
       { e: "shift_close", id: b.newId(), k: "insert", f: { shift_id: shiftId, counted_paise: o.force ? 0 : countedPaise, expected_paise: expected, variance_paise: variance, ...(o.force ? { force_closed: true } : {}) } },
-    ],
+      ];
+    },
   });
   return { variancePaise: variance };
 }
@@ -125,7 +129,10 @@ export async function closeDay(ctx: TradingCtx): Promise<{ zNumber: string; tota
   const cutoff = canonicalize(await ctx.vector());
   await ctx.data.write({
     intent: "day.close",
-    build: (b) => [
+    build: (b) => {
+      // Read again inside the write: a day closes once, whatever was pressed while the first close was being written.
+      if ((b.list("business_day") as BusinessDay[]).find((d) => d.id === day.id)?.status !== "open") throw new TradingError("no_open_day");
+      return [
       { e: "business_day", id: day.id, k: "rank", f: { status: "closed" } },
       {
         e: "day_close",
@@ -154,7 +161,8 @@ export async function closeDay(ctx: TradingCtx): Promise<{ zNumber: string; tota
           tenders_json: JSON.stringify(t.tenders),
         },
       },
-    ],
+      ];
+    },
   });
   const closes = (list("shift_close") as ShiftClose[]).filter((c) => (list("shift") as Shift[]).some((sh) => sh.id === c.shift_id && sh.business_date === day.business_date));
   const doc: ZReportDoc = {

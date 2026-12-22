@@ -3,9 +3,9 @@ import type { JSX } from "@solidjs/web";
 import { Button, Dialog, formatBasisPoints, formatMoney, Input, parseRupeesToPaise, ReasonChips, SegmentedControl } from "@hostry/ui-kit";
 import { percentToBp } from "../../domain/discount";
 import type { Check, ReasonCode } from "../../domain/rows";
-import { applyDiscount, compBinding, compLine, discountBinding, discountDecision, removeServiceCharge } from "../../data/trading";
+import { applyDiscount, compBinding, compLine, discountBinding, discountDecision, discountEffect, removeServiceCharge } from "../../data/trading";
 import { settingsFrom } from "../../data/context";
-import { billName, linesOf, totals } from "../selectors";
+import { billName, linesOf } from "../selectors";
 import { useApp } from "../app-state";
 
 /**
@@ -37,11 +37,8 @@ export function DiscountSheet(props: { checkId: string; open: boolean; onClose: 
   // Comp needs `bill.line.comp` (own PIN) or a manager's approval, and a reason from the discount list.
   /** "Discount 30% (-₹96.00) on T4": the percent and the rupee effect, whichever was typed (UX-32). */
   const summary = (v: number) => {
-    const r = totals(app, props.checkId)?.c.result;
-    const base = r ? r.gross_paise - r.line_discount_paise : 0;
-    const amount = kind() === "percent" ? Math.round((base * v) / 10_000) : Math.min(v, base);
-    const pct = kind() === "percent" ? v : base ? Math.round((amount * 10_000) / base) : 0;
-    return app.t("approval.summary.discount", { pct: formatBasisPoints(pct), amount: formatMoney(amount), bill: billName(app, props.checkId) });
+    const e = discountEffect((x) => app.snap().list(x), app.rt.ctx.outletId, props.checkId, kind(), v, app.nowMs());
+    return app.t("approval.summary.discount", { pct: formatBasisPoints(e.bp), amount: formatMoney(e.amountPaise), bill: billName(app, props.checkId) });
   };
   const comp = async (lineId: string) => {
     const r = reason();

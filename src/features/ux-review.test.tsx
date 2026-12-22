@@ -480,6 +480,8 @@ describe("open shift sheet (RC-15)", () => {
     await ui.tap("pay");
     await ui.tap("tender-exact");
     await find("open-shift-sheet");
+    // A deliberate Enter, not the tail of the one that asked for the shift (N1).
+    ui.clock.advance(1000);
     key(document.body, "Enter");
     key(document.body, "Enter");
     await until(() => expect(rows(ui.rt, "payment")).toHaveLength(1));

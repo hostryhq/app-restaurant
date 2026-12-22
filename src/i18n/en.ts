@@ -389,6 +389,8 @@ export const en: Readonly<Record<string, string>> = {
   "exceptions.approvedby": "approved by {who}",
   "exceptions.discount.now": "Discount on the bill now: {amount}",
   "exceptions.discount": "{who} gave {pct}% (-{amount}) on {bill}",
+  "exceptions.discount.percent": "{who} gave {pct}% on {bill}",
+  "exceptions.discount.amount": "{who} gave -{amount} on {bill}",
 
   "settings.title": "Settings",
   "settings.discount_limit": "Cashier discount limit",

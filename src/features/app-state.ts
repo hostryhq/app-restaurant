@@ -41,7 +41,7 @@ export type View =
 export type ProofRequest = { permission: string; title: string; summary?: string; intent?: string; target?: string; reason?: string; values?: Record<string, unknown> };
 /** A tender row not yet settled, and the rows of one check as the tender screen last held them. */
 export type TenderRow = PaymentInput & { key: number };
-export type TenderDraft = { checkId: string; pays: TenderRow[]; shares: number; paidShares: number[] };
+export type TenderDraft = { checkId: string; pays: TenderRow[]; shares: number; paidShares: number[]; gstin: string };
 
 export type ProofResult = { ok: true; approvalId?: string } | { ok: false };
 

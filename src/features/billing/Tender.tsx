@@ -37,14 +37,14 @@ export function Tender(props: { checkId: string; exact?: boolean }): JSX.Element
   const [entered, setEntered] = createSignal<number | undefined>(undefined);
   // Bumped when a chip sets the amount, so the field shows it as selected again.
   const [chip, setChip] = createSignal(0);
-  const [gstin, setGstin] = createSignal("");
+  const [gstin, setGstin] = createSignal(kept?.gstin ?? "");
   const [shares, setShares] = createSignal(kept?.shares ?? 1);
   const [paidShares, setPaidShares] = createSignal<number[]>(kept?.paidShares ?? []);
   const [shiftOpen, setShiftOpen] = createSignal(false);
   const [pending, setPending] = createSignal<PaymentInput[] | undefined>(undefined);
   const [key, setKey] = createSignal(Math.max(0, ...(kept?.pays ?? []).map((p) => p.key)));
   createEffect(
-    () => ({ checkId: props.checkId, pays: pays(), shares: shares(), paidShares: paidShares() }),
+    () => ({ checkId: props.checkId, pays: pays(), shares: shares(), paidShares: paidShares(), gstin: gstin() }),
     (draft) => app.keepTender(draft),
   );
   const sum = createMemo(() => totals(app, props.checkId));
@@ -58,7 +58,12 @@ export function Tender(props: { checkId: string; exact?: boolean }): JSX.Element
     const c = app.snap().get<Check>("check", props.checkId);
     return tableOfSeating(app, c?.seating_id)?.name ?? app.t("counter.token", { n: c?.token_no ?? 0 });
   };
-  const wide = typeof matchMedia !== "function" || matchMedia("(min-width: 600px)").matches;
+  // Followed, not read once: a tablet turned or a window widened shows the lines and totals again (R2-1).
+  const wideQuery = typeof matchMedia === "function" ? matchMedia("(min-width: 600px)") : undefined;
+  const [wide, setWide] = createSignal(wideQuery?.matches ?? true);
+  const onWidth = () => setWide(wideQuery?.matches ?? true);
+  wideQuery?.addEventListener("change", onWidth);
+  onCleanup(() => wideQuery?.removeEventListener("change", onWidth));
 
   const methodLabel = (t: string) => app.t(`tender.kind.${t}`);
 
@@ -151,8 +156,18 @@ export function Tender(props: { checkId: string; exact?: boolean }): JSX.Element
   document.addEventListener("keydown", onKey);
   onCleanup(() => document.removeEventListener("keydown", onKey));
 
+  // A mouse or touch press leaves focus on the button, where Enter would press it again instead of settling as the primary
+  // button says (N2): give focus back to the amount. Keyboard presses (no click count) keep their place.
+  let screen!: HTMLElement;
+  const refocusAmount = (e: MouseEvent) => {
+    const button = (e.target as Element).closest("button");
+    const amount = screen.querySelector<HTMLElement>('[data-testid="tender-amount"]');
+    if (e.detail === 0 || !button || !amount || !screen.contains(button) || amount.contains(button) || button.closest(".app-tender__primary")) return;
+    amount.focus({ preventScroll: true });
+  };
+
   return (
-    <section class="app-tender" data-testid="tender-screen">
+    <section ref={screen} class="app-tender" data-testid="tender-screen" onClick={refocusAmount}>
       <header class="app-tender__head">
         <BackButton />
         <h1>
@@ -164,7 +179,7 @@ export function Tender(props: { checkId: string; exact?: boolean }): JSX.Element
       </header>
       <div class="app-tender__grid">
         <div class="app-tender__bill">
-          <details data-testid="tender-details" open={wide}>
+          <details data-testid="tender-details" open={wide()}>
             <summary>{app.t("tender.details")}</summary>
             <ul class="app-list" aria-label={app.t("tender.lines")} data-testid="tender-lines">
               <For each={lines()}>
@@ -193,7 +208,7 @@ export function Tender(props: { checkId: string; exact?: boolean }): JSX.Element
               </Button>
             </Show>
           </div>
-          <details>
+          <details open={Boolean(kept?.gstin)}>
             <summary>{app.t("tender.customer")}</summary>
             <Input label={app.t("tender.gstin")} value={gstin()} data-testid="tender-gstin" {...(gstinBad() ? { error: app.t("error.bad_gstin") } : {})} onInput={(e) => setGstin(e.currentTarget.value)} />
           </details>

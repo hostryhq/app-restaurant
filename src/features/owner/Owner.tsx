@@ -183,19 +183,25 @@ export function Exceptions(): JSX.Element {
       const check = checkId ? snap.get<Check>("check", checkId) : undefined;
       if (!checkId || !check) continue;
       const bill = check.bill_id ? snap.get<BillRow & { id: string }>("bill", check.bill_id) : undefined;
+      const mark = snap.list<{ id: string; kind?: string; approval_id?: string; amount_paise: number; bp: number }>("_local").find((r) => r.kind === "discount_approved" && r.approval_id === o.approval);
       const sum = totals(app, checkId)?.c.result;
       const amount = bill?.discount_paise ?? (sum ? sum.line_discount_paise + sum.bill_discount_paise : 0);
       // The figures this op recorded, not what the check holds since (it may have been removed or replaced).
       const f = o.muts.find((m) => m.e === "check")?.f;
       const value = Number(f?.discount_value ?? 0);
-      const gross = bill?.gross_paise ?? sum?.gross_paise ?? 0;
-      const approved = f?.discount_kind === "percent" ? Math.round((gross * value) / 10_000) : value;
-      const bp = f?.discount_kind === "percent" ? value : gross ? Math.round((value * 10_000) / gross) : 0;
+      // Never worked out from the bill as it is now: nobody approved that figure. An approval taken on another device has
+      // only what it bound, a percent or an amount.
+      const who = { who: app.nameOf(o.actor), bill: billName(app, checkId) };
+      const message = mark
+        ? app.t("exceptions.discount", { ...who, pct: formatBasisPoints(mark.bp), amount: formatMoney(mark.amount_paise) })
+        : f?.discount_kind === "percent"
+          ? app.t("exceptions.discount.percent", { ...who, pct: formatBasisPoints(value) })
+          : app.t("exceptions.discount.amount", { ...who, amount: formatMoney(value) });
       const changed = f?.discount_kind !== check.discount_kind || value !== check.discount_value;
       out.push({
         id: `disc-${o.id}`,
         kind: "warning",
-        message: app.t("exceptions.discount", { who: app.nameOf(o.actor), pct: formatBasisPoints(bp), amount: formatMoney(approved), bill: billName(app, checkId) }),
+        message,
         detail: join(approver(o), time(o.at), reason(f?.discount_reason_code_id as string | undefined), changed ? app.t("exceptions.discount.now", { amount: formatMoney(amount) }) : ""),
         open: target(checkId),
       });

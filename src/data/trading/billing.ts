@@ -36,7 +36,8 @@ import {
 } from "@hostry/client-core";
 import { decideDiscount, effectiveBp, type DiscountDecision } from "../../domain/discount";
 import { liveQty, toBillable, toHeader } from "../../domain/lines";
-import type { Check, CheckPresent, OrderLine, OrderLineCancel, OpRow, Shift } from "../../domain/rows";
+import type { Check, CheckPresent, OrderLine, OrderLineCancel, OpRow, Seating, SeatingMerge, Shift } from "../../domain/rows";
+import { mergeMap } from "../../domain/table-state";
 import { billingContextFrom, settingsFrom } from "../context";
 import { BILL_PRINTER } from "./bill-printer";
 import { checkOf, depsFor, holds, liveLines, need, requireDay, TradingError, isoNow, type ListFn, type TradingCtx } from "./ctx";
@@ -184,6 +185,14 @@ export function discountDecision(ctx: TradingCtx, checkId: string, kind: "percen
   return decideDiscount({ bp, limitBp: settingsFrom(list).discount_limit_bp, canApply: holds(ctx, "bill.discount.apply"), canOverLimit: holds(ctx, "bill.discount.over_limit") });
 }
 
+/** What a bill discount takes off the check as its lines stand now: the figures an approver is shown (UX-32). */
+export function discountEffect(list: ListFn, outletId: string, checkId: string, kind: "percent" | "amount", value: number, nowMs: number): { amountPaise: number; bp: number } {
+  const r = previewCheck(list, outletId, checkId, nowMs)?.c.result;
+  const base = r ? r.gross_paise - r.line_discount_paise : 0;
+  const amountPaise = kind === "percent" ? Math.round((base * value) / 10_000) : Math.min(value, base);
+  return { amountPaise, bp: kind === "percent" ? value : base ? Math.round((amountPaise * 10_000) / base) : 0 };
+}
+
 /**
  * Bill-level discount (RM-D1). Within the limit it needs `bill.discount.apply`; above it, `bill.discount.over_limit` (own PIN
  * proof) or a manager's approval id. A billed check is not editable: use a credit note or Re-bill (AC 109).
@@ -196,11 +205,16 @@ export async function applyDiscount(ctx: TradingCtx, o: { checkId: string; kind:
   const over = decision === "own_pin" || decision === "ask_manager" || decision === "comp";
   if (decision === "ask_manager" && !o.approvalId) throw new TradingError("approval_needed", "bill.discount.over_limit");
   need(ctx, over ? "bill.discount.over_limit" : "bill.discount.apply", o.approvalId);
+  const snap = ctx.data.snapshot();
+  const approved = over && o.approvalId ? discountEffect((e) => snap.list(e), ctx.outletId, o.checkId, o.kind, o.value, ctx.now()) : undefined;
   await ctx.data.write({
     intent: over ? "bill.discount.over_limit" : "bill.discount.apply",
     ...(o.approvalId ? { approval: o.approvalId } : {}),
     build: () => [{ e: "check", id: o.checkId, k: "set", f: { discount_kind: o.kind, discount_value: o.value, discount_reason_code_id: o.reasonCodeId } }],
   });
+  // The rupee effect of a percent approval is not in the synced record (it binds kind and value), and the bill can change
+  // afterwards: keep what was approved on the device that took the approval (R2-2).
+  if (approved) await ctx.data.putLocal(`discount-approved-${o.approvalId}`, { kind: "discount_approved", approval_id: o.approvalId, amount_paise: approved.amountPaise, bp: approved.bp });
   return decision;
 }
 
@@ -268,9 +282,37 @@ export async function settle(ctx: TradingCtx, checkId: string, o: { payments: Pa
     },
   });
   const change = o.payments.reduce((s, p) => s + (p.change_paise ?? 0), 0);
+  await closeSettledSeating(ctx, check0.seating_id);
   await printBill(ctx, billId);
   if (usesCash) await ctx.print.openDrawer().catch(() => undefined);
   return { billId, number: result.number, totalPaise: result.total, changePaise: change };
+}
+
+/**
+ * RM-O15: the seating closes, so the table is free, once no open check on it holds lines and every bill on it is paid or
+ * credited. Recorded by the device that took the last payment, when its member may (seating.close).
+ */
+async function closeSettledSeating(ctx: TradingCtx, seatingId: string | undefined): Promise<void> {
+  if (!seatingId || !holds(ctx, "order.edit")) return;
+  const snap = ctx.data.snapshot();
+  const list: ListFn = (e) => snap.list(e);
+  const merged = mergeMap(list("seating_merge") as unknown as SeatingMerge[]);
+  const kept = merged.get(seatingId) ?? seatingId;
+  if ((list("seating") as Seating[]).find((s) => s.id === kept)?.status === "closed") return;
+  const cancelled = new Set((list("check_cancel") as unknown as Array<{ check_id: string }>).map((c) => c.check_id));
+  const bills = list("bill") as unknown as BillRow[];
+  const notes = list("credit_note") as unknown as CreditNoteRow[];
+  const owed = (billId: string | undefined): boolean => {
+    const bill = bills.find((b) => b.id === billId);
+    if (!bill) return true;
+    const credited = notes.filter((n) => n.bill_id === bill.id).reduce((s, n) => s + n.total_paise, 0);
+    return paidOf(list, bill.id) + credited < bill.total_paise;
+  };
+  const due = (list("check") as Check[])
+    .filter((c) => c.seating_id !== undefined && (merged.get(c.seating_id) ?? c.seating_id) === kept && !cancelled.has(c.id))
+    .some((c) => (c.status === "open" ? liveLines(list, c.id).length > 0 : owed(c.bill_id)));
+  if (due) return;
+  await ctx.data.write({ intent: "seating.close", build: () => [{ e: "seating", id: kept, k: "rank", f: { status: "closed" } }] });
 }
 
 /** Prints (or reprints, as a numbered DUPLICATE with a copy count) a bill. Never throws on a printer fault. */
@@ -323,6 +365,8 @@ export async function recordPayment(ctx: TradingCtx, billId: string, payments: P
         f: { bill_id: billId, target_kind: "bill", tender: p.tender, amount_paise: p.amount_paise, ...(p.tendered_paise !== undefined ? { tendered_paise: p.tendered_paise } : {}), ...(p.change_paise !== undefined ? { change_paise: p.change_paise } : {}), ...(p.reference ? { reference: p.reference } : {}), business_date: requireDay(b.list) },
       })),
   });
+  const check = (ctx.data.snapshot().list("check") as unknown as Check[]).find((c) => c.id === o.bill.check_id);
+  await closeSettledSeating(ctx, check?.seating_id);
   if (payments.some((p) => p.tender === "cash")) await ctx.print.openDrawer().catch(() => undefined);
 }
 
