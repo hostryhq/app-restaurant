@@ -74,5 +74,7 @@ void boot().then(async (b) => {
   const runtime = await createRuntime({ pack, prover, store, autoSync: true, ...(b.devSeed && empty ? { devSeed: b.devSeed } : {}) });
   runtime.sync.start();
   const session = pack.deviceKind === "kds" ? await openDeviceSession(runtime) : undefined;
-  render(() => <App runtime={runtime} translator={createAppTranslator()} {...(session ? { session } : {})} />, root);
+  // ?pseudo=1 (dev and demo only): every label 40% longer, to see that nothing is clipped or pushed off screen.
+  const translator = createAppTranslator({ pseudo: DEMO && new URLSearchParams(window.location.search).get("pseudo") === "1" });
+  render(() => <App runtime={runtime} translator={translator} {...(session ? { session } : {})} />, root);
 });

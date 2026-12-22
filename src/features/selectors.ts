@@ -108,6 +108,24 @@ export function openCounterChecks(app: App): Check[] {
   return liveChecks(app).filter((c) => !c.seating_id && c.status === "open");
 }
 
+/** The bill as a person says it: its number once issued, else the table or token (with the bill label). */
+export function billName(app: App, checkId: string | undefined): string {
+  if (!checkId) return "";
+  const snap = app.snap();
+  const check = snap.get<Check>("check", checkId);
+  if (!check) return "";
+  const bill = check.bill_id ? snap.get<Check & { number?: string }>("bill", check.bill_id) : undefined;
+  if (bill?.number) return bill.number;
+  const table = tableOfSeating(app, check.seating_id)?.name;
+  if (table) return check.label ? `${table} ${check.label}` : table;
+  return app.t("counter.token", { n: check.token_no ?? 0 });
+}
+
+/** The op that first wrote a row: when, and by whom. */
+export function writtenBy(app: App, entity: string, id: string): OpRow | undefined {
+  return app.snap().list<OpRow>("_op").find((o) => o.muts.some((m) => m.e === entity && m.id === id));
+}
+
 export function minutesAgo(app: App, iso: string | undefined): number {
   return iso ? Math.max(0, Math.floor((app.nowMs() - Date.parse(iso)) / 60_000)) : 0;
 }

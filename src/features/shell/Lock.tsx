@@ -1,6 +1,6 @@
 import { createSignal, For, onSettled, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { Button, InlineAlert, PinPad, UserTile } from "@hostry/ui-kit";
+import { Button, initials, InlineAlert, PinPad, UserTile } from "@hostry/ui-kit";
 import type { Member } from "../../data/ports";
 import { useApp } from "../app-state";
 
@@ -59,7 +59,13 @@ export function Lock(): JSX.Element {
           </div>
         }
       >
-        <p data-testid="login-name">{picked()?.displayName}</p>
+        <p class="app-lock__who" data-testid="login-name">
+          <span class="hy-user-tile__initials" aria-hidden="true">
+            {initials(picked()?.displayName ?? "")}
+          </span>
+          <strong>{picked()?.displayName}</strong>
+          <span>{app.t(`role.${picked()?.role ?? "cashier"}`)}</span>
+        </p>
         <PinPad data-testid="login-pin" {...(error() ? { error: error() } : {})} disabled={busy()} onComplete={(pin) => void submit(pin)} />
         <Button
           variant="secondary"

@@ -2,6 +2,9 @@ import { fireEvent } from "@solidjs/testing-library";
 import { flush } from "solid-js";
 import { describe, expect, it } from "vitest";
 import { addLine, openTableCheck, sendKot, startShift } from "../data/trading";
+import { assertStationNameFree } from "../domain/stations";
+import { createAppTranslator, en } from "../i18n";
+import { errorKey } from "./app-state";
 import { byId, find, mountApp, queryById, text, until, type Ui } from "../test/ui";
 import { rows, world } from "../test/world";
 
@@ -251,5 +254,178 @@ describe("keyboard (UX-10, UX-13)", () => {
     flush();
     await find("bills-screen");
     expect(key(document.body, "F5")).toBe(true);
+  });
+});
+
+/** Findings UX-14 to UX-35. */
+
+describe("unknown code and empty search (UX-14)", () => {
+  it("names the code that does not exist, adds nothing, and offers to clear a search with no match", async () => {
+    const ui = await cashier();
+    await ui.enter("999");
+    await until(() => expect(text("code-nomatch")).toContain("No item with code 999"));
+    expect(text("search-empty")).toContain("No items match '999'");
+    expect(rows(ui.rt, "order_line")).toHaveLength(0);
+    await ui.tap("search-clear");
+    expect(queryById("code-nomatch")).toBeNull();
+    expect(queryById("search-empty")).toBeNull();
+  });
+});
+
+describe("sent lines are cancelled from the line (UX-15)", () => {
+  it("opens the cancel dialog from the line menu, with focus on the safe button (UX-20)", async () => {
+    const ui = await mountApp({ signedIn: "Meena" });
+    await ui.tap("mode-tables");
+    await ui.tap("table-T2");
+    await ui.tap("item-12");
+    await ui.tap("send");
+    await until(() => expect(rows<Line>(ui.rt, "order_line")[0]?.state).toBe("sent"));
+    const id = rows<Line>(ui.rt, "order_line")[0]!.id;
+    await ui.tap(`order-line-${id}-menu`);
+    await ui.tap(`cancel-line-${id}`);
+    await find("cancel-dialog");
+    await until(() => expect(document.activeElement).toBe(byId("cancel-back")));
+  });
+});
+
+describe("tender tabs and non-cash clamp (UX-27, UX-28)", () => {
+  it("keeps Cash, UPI, Card in that order and holds a UPI amount at the amount due", async () => {
+    const ui = await cashier();
+    await ui.tap("item-12"); // due ₹84
+    await ui.tap("pay");
+    await find("tender-screen");
+    const order = () => Array.from(byId("tender-tabs").querySelectorAll<HTMLElement>('[role="radio"]')).map((e) => e.dataset.testid);
+    expect(order().slice(0, 3)).toEqual(["tender-cash", "tender-upi", "tender-card"]);
+    await ui.tap("tender-upi");
+    for (const k of ["3", "8", "9"]) key(document.body, k);
+    expect(text("tender-amount-value")).toBe("₹84.00");
+    expect(text("tender-amount-max")).toBe("UPI cannot be more than the amount due");
+    await ui.tap("tender-settle");
+    await until(() => expect(rows(ui.rt, "payment")[0]).toMatchObject({ tender: "upi", amount_paise: 8400 }));
+  });
+});
+
+describe("shift count and cash movements (UX-25)", () => {
+  it("holds no cash movement controls on the count view, and a cash out is recorded with its reason", async () => {
+    const ui = await cashier();
+    await ui.tap("open-shift");
+    await ui.tap("shift-cash-out");
+    await find("cash-sheet");
+    for (const k of ["5", "0"]) key(document.body, k);
+    await ui.tap("reason-owner");
+    await ui.tap("move-submit");
+    await until(() => expect(rows(ui.rt, "cash_event")[0]).toMatchObject({ kind: "owner_cash_drop", amount_paise: 5000, note: "Owner took" }));
+    await ui.tap("shift-count-open");
+    await find("blind-count");
+    expect(queryById("shift-cash-in")).toBeNull();
+    expect(queryById("shift-cash-out")).toBeNull();
+  });
+});
+
+describe("Kitchen mode needs kds.view (UX-17)", () => {
+  it("is offered to a manager, on the dark kitchen theme, and not to a cashier", async () => {
+    await cashier();
+    expect(queryById("mode-kitchen")).toBeNull();
+    document.body.innerHTML = "";
+    const ui = await mountApp({ signedIn: "Meena" });
+    await ui.tap("mode-kitchen");
+    await find("kds-screen");
+    expect(byId("kds-screen").dataset.theme).toBe("kds");
+    const chips = Array.from(byId("station-select").querySelectorAll('[role="radio"]')).map((e) => e.textContent);
+    expect(chips).toContain("Station: All");
+    expect(new Set(chips).size).toBe(chips.length);
+  });
+});
+
+describe("station names (UX-17)", () => {
+  it("refuses a name another station of the outlet has, ignoring case and spaces, and allows renaming itself", () => {
+    const stations = [{ id: "a", name: "Tandoor" }, { id: "b", name: "Juice Bar" }];
+    expect(() => assertStationNameFree(stations, { name: "  juice   BAR " })).toThrowError(expect.objectContaining({ code: "station_name_taken" }));
+    expect(() => assertStationNameFree(stations, { id: "b", name: "Juice bar" })).not.toThrow();
+    expect(errorKey({ code: "station_name_taken" })).toBe("error.station_name_taken");
+  });
+});
+
+describe("day close rows (UX-22)", () => {
+  it("shows each unbilled line with Bill, Cancel and Carry over, and force close asks first", async () => {
+    const ui = await mountApp({ signedIn: "Meena" });
+    await ui.tap("mode-tables");
+    await ui.tap("table-T2");
+    await ui.tap("item-12");
+    await until(() => expect(rows(ui.rt, "order_line")).toHaveLength(1));
+    const id = rows<Line>(ui.rt, "order_line")[0]!.id;
+    await startShift(ui.rt.ctx, 0);
+    await ui.tap("mode-owner");
+    await ui.tap("owner-dayclose");
+    await find("dayclose-screen");
+    const row = byId(`check-line-${id}`);
+    expect(row.textContent).toContain("₹80.00");
+    for (const action of ["bill", "cancel", "carry"]) expect(row.contains(byId(`dayclose-${action}-${id}`))).toBe(true);
+    const shift = rows<{ id: string }>(ui.rt, "shift")[0]!.id;
+    await ui.tap(`force-close-${shift}`);
+    await find("force-dialog");
+    expect(rows<{ status: string }>(ui.rt, "shift")[0]?.status).toBe("open");
+    await ui.tap("force-back");
+    await ui.tap(`dayclose-carry-${id}`);
+    await until(() => expect(queryById(`check-line-${id}`)).toBeNull());
+  });
+});
+
+describe("pre-bill with unsent items (UX-9)", () => {
+  it("lists the unsent line on the slip and warns", async () => {
+    const ui = await mountApp({ signedIn: "Meena" });
+    await ui.tap("mode-tables");
+    await ui.tap("table-T2");
+    await ui.tap("item-12");
+    await ui.tap("present");
+    await find("prebill-sheet");
+    expect(text("prebill")).toContain("₹80.00");
+    expect(text("prebill-unsent")).toContain("1 item(s) not sent");
+  });
+});
+
+describe("continue without sending (UX-29)", () => {
+  it("goes to payment with no kitchen ticket", async () => {
+    const ui = await mountApp({ signedIn: "Meena" });
+    await ui.tap("mode-tables");
+    await ui.tap("table-T2");
+    await ui.tap("item-12");
+    await ui.tap("pay");
+    await ui.tap("unsent-continue");
+    await find("tender-screen");
+    expect(rows(ui.rt, "kot")).toHaveLength(0);
+  });
+});
+
+describe("another member after a lock (UX-35)", () => {
+  it("does not get the tender screen; the same member does", async () => {
+    const ui = await cashier();
+    await ui.tap("item-12");
+    await ui.tap("pay");
+    await find("tender-screen");
+    ui.press("l", { ctrlKey: true });
+    // The tender screen has no Ctrl+L of its own.
+    if (!queryById("lock-screen")) await ui.tap("lock");
+    await ui.login("Asha");
+    await find("tender-screen");
+    await ui.tap("lock");
+    await ui.login("Meena");
+    await find("counter-screen");
+    expect(queryById("tender-screen")).toBeNull();
+    await until(() => expect(text("order-total")).toBe("₹84.00"));
+  });
+});
+
+describe("+40% pseudo-locale (UX-26)", () => {
+  it("lengthens every message by at least 40% and keeps its placeholders", () => {
+    const plain = createAppTranslator();
+    const long = createAppTranslator({ pseudo: true });
+    for (const k of Object.keys(en)) {
+      const a = plain.t(k);
+      const b = long.t(k);
+      expect(b.startsWith(a), k).toBe(true);
+      expect(b.length, k).toBeGreaterThanOrEqual(Math.floor(a.length * 1.4));
+    }
+    expect(long.t("order.send", { n: 2 })).toContain("Send 2");
   });
 });

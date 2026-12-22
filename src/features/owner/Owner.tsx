@@ -1,12 +1,14 @@
 import { createMemo, For, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import type { BillRow, CreditNoteRow, PaymentRow } from "@hostry/client-core";
-import { Button, EmptyState, ExceptionRow, formatMoney, StatTile } from "@hostry/ui-kit";
+import { Button, EmptyState, ExceptionRow, formatBasisPoints, formatIst, formatMoney, StatTile } from "@hostry/ui-kit";
 import { zTotals } from "../../domain/shift-day";
-import type { OpRow, OrderLineCancel } from "../../domain/rows";
+import { lineTotalPaise } from "../../domain/lines";
+import type { Check, DayClose, OpRow, OrderLine, OrderLineCancel, ReasonCode } from "../../domain/rows";
 import { openDayOf } from "../../data/trading";
-import { useApp } from "../app-state";
-import { BackButton } from "../common";
+import { useApp, type View } from "../app-state";
+import { billName, totals, writtenBy } from "../selectors";
+import { ScreenHeader } from "../common";
 
 /** Today's figures from this device (data as of now), computed from the document rows of the open business date. */
 function useToday() {
@@ -83,14 +85,17 @@ export function Reports(): JSX.Element {
     }
     return [...by.entries()].sort((a, b) => b[1].net - a[1].net).slice(0, 10);
   });
+  const zReports = createMemo(() => app.snap().list<DayClose & { tenders_json?: string }>("day_close").slice().sort((a, b) => b.z_number.localeCompare(a.z_number)));
+  const tendersOf = (z: { tenders_json?: string }) => (z.tenders_json ? (JSON.parse(z.tenders_json) as Record<string, number>) : {});
   return (
     <section data-testid="reports-screen">
-      <BackButton />
-      <h1>{app.t("reports.title")}</h1>
+      <ScreenHeader title={app.t("reports.title")} />
       <p data-testid="reports-asof">{app.t("owner.asof", { date: today().date })}</p>
       <StatTile label={app.t("owner.sales")} value={formatMoney(today().z.total)} />
       <StatTile label={app.t("reports.tax")} value={formatMoney(today().z.cgst + today().z.sgst)} />
       <StatTile label={app.t("reports.creditnotes")} value={formatMoney(today().z.creditNoteTotal)} />
+      <h2>{app.t("reports.tenders")}</h2>
+      <For each={Object.entries(today().z.tenders)}>{([k, v]) => <StatTile label={app.t(`tender.kind.${k}`)} value={formatMoney(v)} data-testid={`reports-tender-${k}`} />}</For>
       <h2>{app.t("reports.top")}</h2>
       <ul class="app-list" data-testid="reports-items">
         <For each={items()}>
@@ -101,6 +106,28 @@ export function Reports(): JSX.Element {
           )}
         </For>
       </ul>
+      <h2>{app.t("reports.z")}</h2>
+      <Show when={zReports().length > 0} fallback={<p data-testid="reports-z-empty">{app.t("reports.z.empty")}</p>}>
+        <For each={zReports()}>
+          {(z) => (
+            <details data-testid={`z-${z.id}`}>
+              <summary>
+                {z.z_number} - {formatMoney(z.total_paise)}
+              </summary>
+              <p>
+                {app.t("owner.bills")}: {z.bill_count}
+              </p>
+              <For each={Object.entries(tendersOf(z))}>
+                {([k, v]) => (
+                  <p>
+                    {app.t(`tender.kind.${k}`)}: {formatMoney(v)}
+                  </p>
+                )}
+              </For>
+            </details>
+          )}
+        </For>
+      </Show>
       <Show when={app.sync().upstream === "none" || app.sync().upstream === "hub"}>
         <p data-testid="reports-needs-internet">{app.t("reports.multiday.offline")}</p>
       </Show>
@@ -108,29 +135,78 @@ export function Reports(): JSX.Element {
   );
 }
 
-/** RS24: exceptions a manager should look at: book totals that differ, cancels after the kitchen started, approved over-limit discounts. */
+type Exception = { id: string; message: string; detail: string; kind: "warning" | "danger"; open?: View };
+
+/** RS24: exceptions a manager should look at. Each row names the bill or table, amount, member, approver, time and reason. */
 export function Exceptions(): JSX.Element {
   const app = useApp();
   const list = createMemo(() => {
     const snap = app.snap();
-    const out: Array<{ id: string; message: string; kind: "warning" | "danger" }> = [];
+    const ops = snap.list<OpRow>("_op");
+    const out: Exception[] = [];
+    const time = (at: string | undefined) => (at ? formatIst(at) : "");
+    const reason = (id: string | undefined) => {
+      const key = id ? (snap.get<ReasonCode>("reason_code", id)?.label_key ?? "") : "";
+      return key ? app.t(key) : "";
+    };
+    // The manager who approved the op (a member's own PIN is not a second person).
+    const approver = (o: OpRow | undefined) => {
+      const grant = o?.approval ? ops.find((g) => g.intent === "approval.grant" && g.approval === o.approval) : undefined;
+      return grant ? app.t("exceptions.approvedby", { who: app.nameOf(grant.actor) }) : "";
+    };
+    const join = (...parts: string[]) => parts.filter(Boolean).join(" - ");
+    const target = (checkId: string): View => {
+      const billId = snap.get<Check>("check", checkId)?.bill_id;
+      return billId ? { id: "bills", billId } : { id: "review", checkId };
+    };
     for (const b of snap.list<BillRow & { id: string }>("bill")) {
-      if (b.book_total_paise !== undefined && b.book_total_paise !== b.total_paise) out.push({ id: `book-${b.id}`, kind: "danger", message: app.t("exceptions.book", { number: b.number, book: formatMoney(b.book_total_paise), ours: formatMoney(b.total_paise) }) });
+      if (b.book_total_paise === undefined || b.book_total_paise === b.total_paise) continue;
+      const o = writtenBy(app, "bill", b.id);
+      out.push({ id: `book-${b.id}`, kind: "danger", message: app.t("exceptions.book", { number: b.number, book: formatMoney(b.book_total_paise), ours: formatMoney(b.total_paise) }), detail: join(o ? app.nameOf(o.actor) : "", time(o?.at)), open: { id: "bills", billId: b.id } });
     }
     for (const c of snap.list<OrderLineCancel>("order_line_cancel")) {
-      if (c.kind === "cancel" && c.wastage) out.push({ id: `waste-${c.id}`, kind: "warning", message: app.t("exceptions.wastage") });
+      if (c.kind !== "cancel" || !c.wastage) continue;
+      const line = snap.get<OrderLine>("order_line", c.order_line_id);
+      const o = writtenBy(app, "order_line_cancel", c.id);
+      const amount = line ? lineTotalPaise({ ...line, qty_milli: c.qty_milli }) : 0;
+      out.push({
+        id: `waste-${c.id}`,
+        kind: "warning",
+        message: app.t("exceptions.wastage", { who: o ? app.nameOf(o.actor) : "", qty: c.qty_milli / 1000, item: line?.name ?? "" }),
+        detail: join(billName(app, line?.check_id), formatMoney(amount), approver(o), time(o?.at), reason(c.reason_code_id)),
+        ...(line ? { open: target(line.check_id) } : {}),
+      });
     }
-    for (const o of snap.list<OpRow>("_op")) {
-      if (o.intent === "bill.discount.over_limit") out.push({ id: `disc-${o.id}`, kind: "warning", message: app.t("exceptions.discount", { who: app.nameOf(o.actor) }) });
+    for (const o of ops) {
+      if (o.intent !== "bill.discount.over_limit") continue;
+      const checkId = o.muts.find((m) => m.e === "check")?.id;
+      const check = checkId ? snap.get<Check>("check", checkId) : undefined;
+      if (!checkId || !check) continue;
+      const bill = check.bill_id ? snap.get<BillRow & { id: string }>("bill", check.bill_id) : undefined;
+      const sum = totals(app, checkId)?.c.result;
+      const amount = bill?.discount_paise ?? (sum ? sum.line_discount_paise + sum.bill_discount_paise : 0);
+      const value = check.discount_value ?? 0;
+      const gross = bill?.gross_paise ?? sum?.gross_paise ?? 0;
+      const bp = check.discount_kind === "percent" ? value : gross ? Math.round((amount * 10_000) / gross) : 0;
+      out.push({
+        id: `disc-${o.id}`,
+        kind: "warning",
+        message: app.t("exceptions.discount", { who: app.nameOf(o.actor), pct: formatBasisPoints(bp), amount: formatMoney(amount), bill: billName(app, checkId) }),
+        detail: join(approver(o), time(o.at), reason(check.discount_reason_code_id)),
+        open: target(checkId),
+      });
     }
     return out;
   });
   return (
     <section data-testid="exceptions-screen">
-      <BackButton />
-      <h1>{app.t("exceptions.title")}</h1>
+      <ScreenHeader title={app.t("exceptions.title")} />
       <Show when={list().length > 0} fallback={<EmptyState title={app.t("exceptions.empty")} />}>
-        <For each={list()}>{(e) => <ExceptionRow id={e.id} message={e.message} kind={e.kind} />}</For>
+        <ul class="app-list">
+          <For each={list()}>
+            {(x) => <ExceptionRow id={x.id} message={x.message} detail={x.detail} kind={x.kind} {...(x.open ? { onOpen: () => app.go(x.open as View) } : {})} />}
+          </For>
+        </ul>
       </Show>
     </section>
   );

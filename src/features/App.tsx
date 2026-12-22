@@ -51,7 +51,7 @@ function Screen(): JSX.Element {
         <Held />
       </Match>
       <Match when={v().id === "bills"}>
-        <Bills />
+        <Bills billId={(v() as { billId?: string }).billId} />
       </Match>
       <Match when={v().id === "credit"}>
         <Credit billId={(v() as { billId: string }).billId} />

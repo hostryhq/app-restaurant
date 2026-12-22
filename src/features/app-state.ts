@@ -18,7 +18,7 @@ export type View =
   | { id: "review"; checkId: string }
   | { id: "tender"; checkId: string; exact?: boolean }
   | { id: "held" }
-  | { id: "bills" }
+  | { id: "bills"; billId?: string }
   | { id: "credit"; billId: string }
   | { id: "print" }
   | { id: "shiftclose" }
@@ -64,6 +64,8 @@ export type App = {
   /** Whether new trading may start: false only for a suspended or closed organisation with no day in progress (ADR-0014 A1.2). */
   tradingStanding: Accessor<TradingStanding>;
   nameOf(memberId: string): string;
+  /** Whether the signed-in member's role and this device may use a mode. */
+  modeAllowed(m: Mode): boolean;
   /** Runs a trading action; a refusal becomes a message, never a crash. Returns true when it succeeded. */
   run<T>(fn: () => Promise<T>, then?: (r: T) => void): Promise<boolean>;
   /** Ask for a manager's approval, or the member's own PIN, before a sensitive action (RS08). */
@@ -94,7 +96,7 @@ export function errorKey(e: unknown): string {
   return "error.generic";
 }
 
-const IDLE_SECONDS: Record<Runtime["deviceKind"], number> = { pos: 300, waiter: 120, personal: 120, kds: 0 };
+export const IDLE_SECONDS: Record<Runtime["deviceKind"], number> = { pos: 300, waiter: 120, personal: 120, kds: 0 };
 
 export function createApp(rt: Runtime, t: Translator["t"], initial?: { session?: Session }): App {
   const [snap, setSnap] = createSignal<Snapshot>(rt.data.snapshot(), { equals: false });
@@ -110,6 +112,7 @@ export function createApp(rt: Runtime, t: Translator["t"], initial?: { session?:
   const [counterCheck, setCounterCheck] = createSignal<string | undefined>(undefined);
   let proofResolve: ((r: ProofResult) => void) | undefined;
   let lastActive = rt.now();
+  let lastMember = initial?.session?.memberId ?? rt.session()?.memberId;
 
   const offData = rt.data.subscribe(() => {
     setSnap(rt.data.snapshot());
@@ -170,6 +173,11 @@ export function createApp(rt: Runtime, t: Translator["t"], initial?: { session?:
     feature: (key) => featureOn(ent(), key),
     tradingStanding: standing,
     nameOf: (id) => rt.names.get(id) ?? id,
+    modeAllowed(m) {
+      if (m === "kitchen") return app.can("kds.view");
+      if (m === "owner") return app.can("report.view") || app.can("*");
+      return app.can("order.create") && (m === "counter" ? rt.deviceKind === "pos" : rt.deviceKind !== "kds");
+    },
     async run(fn, then) {
       try {
         const r = await fn();
@@ -196,13 +204,20 @@ export function createApp(rt: Runtime, t: Translator["t"], initial?: { session?:
       const r = await rt.identity.signIn(memberId, pin);
       if (!r.ok) return { ok: false, reason: r.reason, ...(r.waitSeconds !== undefined ? { waitSeconds: r.waitSeconds } : {}) };
       rt.setSession(r.session);
+      // A different member never gets the previous one's screen (UX-35); read the stack before the screens mount again.
+      const next = lastMember !== undefined && lastMember !== memberId;
+      lastMember = memberId;
+      const before = stack();
       setSession(r.session);
+      if (next) land(before);
       lastActive = rt.now();
       // A counter device opens the business day when someone who may opens the app (day.open is pos-only).
       if (rt.deviceKind === "pos") await app.run(() => ensureDayOpen(rt.ctx));
       return { ok: true };
     },
     lock() {
+      // An approval being asked for belongs to the person who is leaving.
+      if (proofResolve) app.resolveProof({ ok: false });
       rt.setSession(undefined);
       setSession(undefined);
     },
@@ -210,6 +225,24 @@ export function createApp(rt: Runtime, t: Translator["t"], initial?: { session?:
       lastActive = rt.now();
     },
   };
+  /** The order under the previous member's screens if the new role may use it, else the role's home. */
+  function land(before: View[]): void {
+    let order = [...before].reverse().find((v): v is Extract<View, { id: "order" }> => v.id === "order");
+    const top = before[before.length - 1];
+    if (!order && (top?.id === "tender" || top?.id === "review")) {
+      const check = rt.data.snapshot().get<{ id: string; seating_id?: string }>("check", top.checkId);
+      const seating = check?.seating_id ? rt.data.snapshot().get<{ id: string; table_id: string }>("seating", check.seating_id) : undefined;
+      order = { id: "order", checkId: top.checkId, ...(seating ? { tableId: seating.table_id } : {}) };
+    }
+    const orderMode: Mode | undefined = !order ? undefined : order.tableId === undefined ? "counter" : "tables";
+    if (order && orderMode && (app.modeAllowed(orderMode) || (orderMode === "tables" && app.modeAllowed("counter")))) {
+      setModeSig(orderMode);
+      setStack(order.tableId === undefined ? [{ id: "order" }] : [defaultView("tables"), order]);
+      return;
+    }
+    const home = ([initialMode, "tables", "counter", "kitchen", "owner"] as Mode[]).find((m) => app.modeAllowed(m)) ?? initialMode;
+    app.setMode(home);
+  }
   return app;
 }
 

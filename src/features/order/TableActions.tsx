@@ -8,6 +8,17 @@ import { floor, linesOf } from "../selectors";
 
 type Step = "menu" | "split" | "move" | "target" | "movetable" | "mergetables" | "mergebills" | "cancelbill";
 
+const TITLES: Record<Step, string> = {
+  menu: "actions.title",
+  split: "actions.split",
+  move: "actions.move",
+  target: "actions.move",
+  movetable: "actions.movetable",
+  mergetables: "actions.mergetables",
+  mergebills: "actions.mergebills",
+  cancelbill: "actions.cancelbill",
+};
+
 /**
  * RS09 table actions, with RS10 (select lines) and RS11 (pick a bill or table). Each action appears only when the member holds
  * its permission. A merge of bills names the discount it drops before it happens (AC 59).
@@ -44,7 +55,7 @@ export function TableActions(props: { open: boolean; onClose: () => void; onNewB
   };
 
   return (
-    <Dialog open={props.open} title={app.t("actions.title")} onClose={props.onClose} data-testid="table-actions-dialog">
+    <Dialog open={props.open} title={app.t(TITLES[step()])} onClose={props.onClose} data-testid="table-actions-dialog">
       <Show when={step() === "menu"}>
         <div class="app-actions">
           <Show when={app.can("bill.new") && props.seatingId}>

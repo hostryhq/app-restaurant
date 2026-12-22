@@ -6,7 +6,7 @@ import { menuFrom } from "../../data/context";
 import { bookEntry } from "../../data/trading";
 import type { Item } from "../../domain/rows";
 import { useApp } from "../app-state";
-import { BackButton, Empty } from "../common";
+import { Empty, ScreenHeader } from "../common";
 
 /**
  * RS31: blackout tools. Late tickets are KOTs that arrived after the kitchen was already told by hand, or are older than 15
@@ -38,8 +38,7 @@ export function Late(): JSX.Element {
 
   return (
     <section data-testid="late-screen">
-      <BackButton />
-      <h1>{app.t("late.title")}</h1>
+      <ScreenHeader title={app.t("late.title")} />
       <Show when={app.late().length > 0} fallback={<Empty text={app.t("late.empty")} testid="late-empty" />}>
         <For each={app.late()}>
           {(t) => (

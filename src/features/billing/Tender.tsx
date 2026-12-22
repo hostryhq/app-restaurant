@@ -14,6 +14,9 @@ type Pay = PaymentInput & { key: number };
 
 /** Change above this asks the cashier to check the amount received (RS15): ₹2,000. */
 const IMPLAUSIBLE_CHANGE_PAISE = 200_000;
+/** Always this order, whatever was used last (UX-27). */
+const TENDER_ORDER = ["cash", "upi", "card", "other"];
+const rank = (kind: string) => (TENDER_ORDER.indexOf(kind) + 1 || TENDER_ORDER.length + 1);
 
 /** Quick cash amounts above the due amount: the next 100, 500 and 2,000 notes (paise). */
 export function quickCash(due: number): number[] {
@@ -44,7 +47,7 @@ export function Tender(props: { checkId: string; exact?: boolean }): JSX.Element
   const due = () => sum()?.total ?? 0;
   const paid = () => pays().reduce((s, p) => s + p.amount_paise, 0);
   const remaining = () => Math.max(0, due() - paid());
-  const kinds = createMemo(() => app.snap().list<{ id: string; kind: string; name: string; enabled: boolean }>("tender_kind").filter((k) => k.enabled));
+  const kinds = createMemo(() => app.snap().list<{ id: string; kind: string; name: string; enabled: boolean }>("tender_kind").filter((k) => k.enabled).sort((a, b) => rank(a.kind) - rank(b.kind)));
   const gstinBad = () => gstin().trim() !== "" && !validGstin(gstin());
   const lines = createMemo(() => linesOf(app, props.checkId));
   const where = () => {
@@ -212,6 +215,7 @@ export function Tender(props: { checkId: string; exact?: boolean }): JSX.Element
             onChange={setEntered}
             onSubmit={primary}
             resetKey={`${tender()}:${pays().length}:${chip()}`}
+            {...(tender() === "cash" ? {} : { maxPaise: remaining(), maxMessage: app.t("tender.over", { tender: methodLabel(tender()) }) })}
             captureKeys
             data-testid="tender-amount"
           />

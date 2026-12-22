@@ -1,11 +1,11 @@
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { Button, Dialog, Input, parseRupeesToPaise, ReasonChips, SegmentedControl } from "@hostry/ui-kit";
+import { Button, Dialog, formatBasisPoints, formatMoney, Input, parseRupeesToPaise, ReasonChips, SegmentedControl } from "@hostry/ui-kit";
 import { percentToBp } from "../../domain/discount";
 import type { Check, ReasonCode } from "../../domain/rows";
 import { applyDiscount, compBinding, compLine, discountBinding, discountDecision, removeServiceCharge } from "../../data/trading";
 import { settingsFrom } from "../../data/context";
-import { linesOf } from "../selectors";
+import { billName, linesOf, totals } from "../selectors";
 import { useApp } from "../app-state";
 
 /**
@@ -35,11 +35,19 @@ export function DiscountSheet(props: { checkId: string; open: boolean; onClose: 
   );
 
   // Comp needs `bill.line.comp` (own PIN) or a manager's approval, and a reason from the discount list.
+  /** "Discount 30% (-₹96.00) on T4": the percent and the rupee effect, whichever was typed (UX-32). */
+  const summary = (v: number) => {
+    const r = totals(app, props.checkId)?.c.result;
+    const base = r ? r.gross_paise - r.line_discount_paise : 0;
+    const amount = kind() === "percent" ? Math.round((base * v) / 10_000) : Math.min(v, base);
+    const pct = kind() === "percent" ? v : base ? Math.round((amount * 10_000) / base) : 0;
+    return app.t("approval.summary.discount", { pct: formatBasisPoints(pct), amount: formatMoney(amount), bill: billName(app, props.checkId) });
+  };
   const comp = async (lineId: string) => {
     const r = reason();
     if (!r) return;
     // The approval binds the line being comped and the fields the op records (api-specs bill.line.comp binds).
-    const proof = await app.askProof({ ...compBinding(lineId, r), title: app.t("discount.comp.title") });
+    const proof = await app.askProof({ ...compBinding(lineId, r), title: app.t("discount.comp.title"), summary: app.t("approval.summary.comp", { item: linesOf(app, props.checkId).find((l) => l.id === lineId)?.name ?? "" }) });
     if (!proof.ok) return;
     const ok = await app.run(() => compLine(app.rt.ctx, { lineId, reasonCodeId: r, ...(proof.approvalId ? { approvalId: proof.approvalId } : {}) }));
     if (ok) props.onClose();
@@ -55,7 +63,7 @@ export function DiscountSheet(props: { checkId: string; open: boolean; onClose: 
       const proof = await app.askProof({
         ...discountBinding(props.checkId, kind(), v, r),
         title: app.t("discount.title"),
-        summary: app.t("discount.summary", { value: text() }),
+        summary: summary(v),
       });
       if (!proof.ok) return;
       approvalId = proof.approvalId;

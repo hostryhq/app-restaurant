@@ -1,6 +1,6 @@
 import { createEffect, createSignal } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { ApprovalDialog, Button, type Approver } from "@hostry/ui-kit";
+import { ApprovalDialog, Button, Icon, type Approver } from "@hostry/ui-kit";
 import { useApp } from "./app-state";
 
 /**
@@ -62,13 +62,23 @@ export function ProofHost(): JSX.Element {
   );
 }
 
-/** Back button used by every non-root screen. */
-export function BackButton(props: { label?: string }): JSX.Element {
+/** Compact 44 px back icon used by every non-root screen, beside the title (UX-19). */
+export function BackButton(): JSX.Element {
   const app = useApp();
   return (
-    <Button variant="secondary" data-testid="back" onClick={() => app.back()}>
-      {props.label ?? app.t("common.back")}
+    <Button variant="secondary" class="app-back" data-testid="back" aria-label={app.t("common.back")} onClick={() => app.back()}>
+      <Icon name="arrow-left" />
     </Button>
+  );
+}
+
+/** One 56 px header row: back, then the title. */
+export function ScreenHeader(props: { title: string }): JSX.Element {
+  return (
+    <header class="app-head">
+      <BackButton />
+      <h1>{props.title}</h1>
+    </header>
   );
 }
 

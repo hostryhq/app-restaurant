@@ -6,7 +6,7 @@ import type { Check } from "../../domain/rows";
 import { present, setCustomer, validGstin } from "../../data/trading";
 import { settingsFrom } from "../../data/context";
 import { useApp } from "../app-state";
-import { BackButton } from "../common";
+import { ScreenHeader } from "../common";
 import { DiscountSheet } from "../order/DiscountSheet";
 import { linesOf, presentedAt, tableOfSeating, totals } from "../selectors";
 import { PreBillSheet } from "./PreBillSheet";
@@ -49,8 +49,7 @@ export function Review(props: { checkId: string }): JSX.Element {
 
   return (
     <section data-testid="review-screen">
-      <BackButton />
-      <h1>{app.t("review.title", { table: label() })}</h1>
+      <ScreenHeader title={app.t("review.title", { table: label() })} />
       <Show when={shown()}>
         {(s) => <p data-testid="review-presented">{app.t("check.presented", { n: s().count, time: s().time })}</p>}
       </Show>

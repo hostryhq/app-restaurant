@@ -37,7 +37,7 @@ export function CancelDialog(props: { lineId: string | undefined; onClose: () =>
     // The approval binds the cancel ticket (the op's first row), the line, the quantity and the reason; the quantity is what the op records.
     const kotId = app.rt.ctx.newId();
     const qtyMilli = Math.min(qty() * 1000, live() * 1000);
-    const proof = await app.askProof({ ...lineCancelBinding(kotId, l.id, qtyMilli, r), title: app.t("cancel.title", { qty: qty(), item: l.name }), summary: app.t("cancel.title", { qty: qty(), item: l.name }) });
+    const proof = await app.askProof({ ...lineCancelBinding(kotId, l.id, qtyMilli, r), title: app.t("cancel.title", { qty: qty(), item: l.name }), summary: app.t("approval.summary.cancel", { item: `${qty()} x ${l.name}` }) });
     if (!proof.ok) return;
     const done = await app.run(() => cancelSentLine(app.rt.ctx, { lineId: l.id, qtyMilli, reasonCodeId: r, kotId, ...(proof.approvalId ? { approvalId: proof.approvalId } : {}) }));
     if (done) props.onClose();

@@ -9,6 +9,7 @@ import {
   Dialog,
   formatMoney,
   InlineAlert,
+  EmptyState,
   ItemTile,
   OrderPanel,
   OrderTypeToggle,
@@ -65,6 +66,7 @@ export function Order(props: { tableId?: string | undefined; checkId?: string | 
   const [discount, setDiscount] = createSignal(false);
   const [help, setHelp] = createSignal(false);
   const [unsent, setUnsent] = createSignal(false);
+  const [noCode, setNoCode] = createSignal<string | undefined>(undefined);
   let searchEl!: HTMLInputElement;
 
   const menu = createMemo(() => menuFrom((e) => app.snap().list(e)));
@@ -142,11 +144,21 @@ export function Order(props: { tableId?: string | undefined; checkId?: string | 
     else void add({ itemId: item.id, qtyMilli: 1000 });
   };
 
+  const typeSearch = (text: string) => {
+    setSearch(text);
+    setNoCode(undefined);
+  };
   const submitCode = () => {
     const text = search().trim();
     const entry = parseCodeEntry(text);
     const item = entry ? app.snap().list<Item>("item").find((i) => i.code === entry.code) : undefined;
-    if (entry && item && menu().isSellable(item.id)) {
+    if (entry && !item && /\d/.test(entry.code) && (items().length === 0 || /^\d+$/.test(entry.code))) {
+      // Selected, so the next key replaces it.
+      setNoCode(entry.code);
+      searchEl?.select();
+    } else if (entry && item && !menu().isSellable(item.id)) {
+      toasts.show(app.t("error.item_unavailable"));
+    } else if (entry && item) {
       setSearch("");
       if (menu().variantsOf(item.id).length > 0 || menu().modifierGroupsOf(item.id).length > 0) setSheetItem(item.id);
       else void add({ itemId: item.id, qtyMilli: entry.qtyMilli });
@@ -200,7 +212,7 @@ export function Order(props: { tableId?: string | undefined; checkId?: string | 
   const newOrder = () => {
     setCurrent(undefined);
     setCategory(undefined);
-    setSearch("");
+    typeSearch("");
     setSelectedLine(undefined);
     setNewType("counter");
     setNewServed(undefined);
@@ -303,7 +315,6 @@ export function Order(props: { tableId?: string | undefined; checkId?: string | 
   const printMode = () => settingsFrom((e) => app.snap().list(e)).number_at === "print";
   const title = () => (counter() ? app.t("counter.title") : (table() as { name?: string } | undefined)?.name ?? "");
   const tokenLabel = () => (check()?.token_no ? app.t("counter.token", { n: check()?.token_no ?? 0 }) : "");
-  const sentLines = () => lines().filter((l) => l.state === "sent");
   // RS06: KOTs of this check the kitchen printer has not taken. Never a modal, never blocks the next order.
   const failedKots = createMemo(() => {
     const snap = app.snap();
@@ -408,9 +419,10 @@ export function Order(props: { tableId?: string | undefined; checkId?: string | 
               autocomplete="off"
               data-testid="code-input"
               value={search()}
-              onInput={(e) => setSearch(e.currentTarget.value)}
+              onInput={(e) => typeSearch(e.currentTarget.value)}
               onKeyDown={(e) => {
-                if (e.key === "Enter") {
+                if (e.key === "Escape") typeSearch("");
+                else if (e.key === "Enter") {
                   e.preventDefault();
                   e.stopPropagation();
                   submitCode();
@@ -418,15 +430,33 @@ export function Order(props: { tableId?: string | undefined; checkId?: string | 
               }}
             />
           </label>
+          <Show when={noCode()}>
+            <InlineAlert kind="warning" data-testid="code-nomatch">
+              {app.t("order.nocode", { code: noCode() ?? "" })}
+            </InlineAlert>
+          </Show>
           <CategoryTabs
             label={app.t("order.categories")}
             categories={[{ id: "", label: app.t("order.quick") }, ...categories().map((c) => ({ id: c.id, label: c.name_en }))]}
             selected={category() ?? ""}
             onSelect={(id) => {
-              setSearch("");
+              typeSearch("");
               setCategory(id || undefined);
             }}
           />
+          <Show when={search().trim() && items().length === 0}>
+            <EmptyState title={app.t("order.nomatch", { query: search().trim() })} data-testid="search-empty">
+              <Button
+                data-testid="search-clear"
+                onClick={() => {
+                  typeSearch("");
+                  focusSearch();
+                }}
+              >
+                {app.t("order.clearsearch")}
+              </Button>
+            </EmptyState>
+          </Show>
           <QuickItemGrid label={app.t("order.items")}>
             <For each={items()}>
               {(i) => (
@@ -453,19 +483,7 @@ export function Order(props: { tableId?: string | undefined; checkId?: string | 
             empty={<Empty text={app.t("order.empty")} testid="order-empty" />}
             onQtyChange={(id, q) => void app.run(() => setLineQty(app.rt.ctx, id, q * 1000))}
             onRemove={(id) => void app.run(() => removeDraft(app.rt.ctx, id))}
-            extra={
-              <ul class="app-order__cancel" aria-label={app.t("order.sent.title")}>
-                <For each={sentLines()}>
-                  {(l) => (
-                    <li>
-                      <Button variant="secondary" data-testid={`cancel-line-${l.id}`} onClick={() => setCancelLine(l.id)}>
-                        {app.t("order.cancelitem", { item: l.name })}
-                      </Button>
-                    </li>
-                  )}
-                </For>
-              </ul>
-            }
+            onCancel={(id) => setCancelLine(id)}
           />
         </div>
       </div>
@@ -547,6 +565,17 @@ export function Order(props: { tableId?: string | undefined; checkId?: string | 
       </Show>
       <Dialog open={unsent()} title={app.t("pay.unsent.title")} onClose={() => setUnsent(false)} data-testid="unsent-dialog">
         <p>{app.t("pay.unsent.body", { n: draftCount(lines()) })}</p>
+        <Button
+          data-testid="unsent-continue"
+          onClick={() => {
+            const id = checkId();
+            if (!id) return;
+            setUnsent(false);
+            app.go({ id: "tender", checkId: id });
+          }}
+        >
+          {app.t("pay.unsent.continue")}
+        </Button>
         <Button
           variant="primary"
           data-testid="unsent-send-pay"
