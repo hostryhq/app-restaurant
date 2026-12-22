@@ -403,7 +403,6 @@ export const en: Readonly<Record<string, string>> = {
   "settings.idle_lock": "Idle lock",
   "settings.minutes": "{n} min",
   "settings.fallback": "If the kitchen screen is unreachable",
-  "settings.fallback.auto": "Print a backup ticket",
   "settings.tax": "GST profile, tax class, price mode",
   "settings.tax.exclusive": "Tax added to prices",
   "settings.tax.inclusive": "Tax included in prices",

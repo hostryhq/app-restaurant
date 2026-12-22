@@ -26,7 +26,8 @@ export function Settings(): JSX.Element {
     { id: "service_charge", value: s().service_charge_bp ? percent(s().service_charge_bp) : app.t("common.off"), reason: "locked" },
     { id: "round_off", value: onOff(s().round_off), reason: "locked" },
     { id: "idle_lock", value: idle() ? app.t("settings.minutes", { n: idle() / 60 }) : app.t("common.off"), reason: "online" },
-    { id: "fallback", value: app.t("settings.fallback.auto"), reason: "online" },
+    // No field on this device holds the choice yet, so no value is claimed.
+    { id: "fallback", value: app.t("settings.online.value"), reason: "online" },
     { id: "packing", value: s().packing_charge_paise ? formatMoney(s().packing_charge_paise) : app.t("common.off"), reason: "locked" },
     { id: "discount_limit", value: percent(s().discount_limit_bp), reason: "locked" },
     { id: "number_at", value: app.t(`settings.number_at.${s().number_at}`), reason: "locked" },
