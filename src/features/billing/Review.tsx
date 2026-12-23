@@ -4,10 +4,12 @@ import { Button, formatMoney, Input, StatTile, toasts } from "@hostry/ui-kit";
 import { lineTotalPaise } from "../../domain/lines";
 import type { Check } from "../../domain/rows";
 import { present, setCustomer, validGstin } from "../../data/trading";
+import { settingsFrom } from "../../data/context";
 import { useApp } from "../app-state";
-import { BackButton } from "../common";
+import { ScreenHeader } from "../common";
 import { DiscountSheet } from "../order/DiscountSheet";
-import { linesOf, tableOfSeating, totals } from "../selectors";
+import { linesOf, presentedAt, tableOfSeating, totals } from "../selectors";
+import { PreBillSheet } from "./PreBillSheet";
 
 /**
  * RS12 check review: what a cashier checks before a bill goes to the guest. Opened from a bill request. Shows the lines and the
@@ -29,21 +31,28 @@ export function Review(props: { checkId: string }): JSX.Element {
 
   const saveCustomer = () =>
     void app.run(
-      () => setCustomer(app.rt.ctx, props.checkId, { ...(name().trim() ? { name: name().trim() } : {}), ...(gstin().trim() ? { gstin: gstin() } : {}) }),
+      () => setCustomer(app.rt.ctx, props.checkId, { name: name().trim(), gstin: gstin().trim() }),
       () => toasts.show(app.t("review.customer.saved")),
     );
-  const doPresent = () =>
+  const [preview, setPreview] = createSignal<string | undefined>(undefined);
+  const printMode = () => settingsFrom((e) => app.snap().list(e)).number_at === "print";
+  const shown = createMemo(() => presentedAt(app, props.checkId));
+  const doPresent = () => {
+    if (!printMode()) return void setPreview(props.checkId);
     void app.run(
       () => present(app.rt.ctx, props.checkId),
       (r) => {
         if (r.kind === "invoice") app.go({ id: "bills" });
       },
     );
+  };
 
   return (
     <section data-testid="review-screen">
-      <BackButton />
-      <h1>{app.t("review.title", { table: label() })}</h1>
+      <ScreenHeader title={app.t("review.title", { table: label() })} />
+      <Show when={shown()}>
+        {(s) => <p data-testid="review-presented">{app.t("check.presented", { n: s().count, time: s().time })}</p>}
+      </Show>
       <Show when={!open()}>
         <p data-testid="review-billed">{app.t("review.billed")}</p>
       </Show>
@@ -67,25 +76,28 @@ export function Review(props: { checkId: string }): JSX.Element {
             {app.t("review.customer.save")}
           </Button>
         </Show>
-        <Show when={lines().length > 0 && app.can("bill.present")}>
-          <Button variant="secondary" data-testid="present" onClick={doPresent}>
-            {app.t("order.present")}
-          </Button>
-        </Show>
-        <Show when={lines().length > 0 && app.can("bill.discount.apply")}>
-          <Button variant="secondary" data-testid="discount" onClick={() => setDiscount(true)}>
-            {app.t("order.discount")}
-          </Button>
-        </Show>
-        <Show when={lines().length > 0 && app.can("bill.finalize")}>
-          <Button data-testid="pay" onClick={() => app.go({ id: "tender", checkId: props.checkId, exact: false })}>
-            {app.t("order.pay")}
-          </Button>
-        </Show>
+        <div class="app-actions app-review__actions">
+          <Show when={lines().length > 0 && app.can("bill.present")}>
+            <Button variant="secondary" data-testid="present" onClick={doPresent}>
+              {printMode() ? app.t("order.printbill") : app.t("order.present")}
+            </Button>
+          </Show>
+          <Show when={lines().length > 0 && app.can("bill.discount.apply")}>
+            <Button variant="secondary" data-testid="discount" onClick={() => setDiscount(true)}>
+              {app.t("order.discount")}
+            </Button>
+          </Show>
+          <Show when={lines().length > 0 && app.can("bill.finalize")}>
+            <Button variant="primary" size="large" data-testid="pay" onClick={() => app.go({ id: "tender", checkId: props.checkId, exact: false })}>
+              {app.t("order.pay")}
+            </Button>
+          </Show>
+        </div>
       </Show>
       <Button variant="secondary" data-testid="review-open-order" onClick={() => app.go({ id: "order", ...(check()?.seating_id ? { tableId: tableOfSeating(app, check()?.seating_id)?.id as string } : {}), checkId: props.checkId })}>
         {app.t("review.open.order")}
       </Button>
+      <PreBillSheet checkId={preview()} onClose={() => setPreview(undefined)} onPay={() => app.go({ id: "tender", checkId: props.checkId, exact: false })} />
       <DiscountSheet checkId={props.checkId} open={discount()} onClose={() => setDiscount(false)} />
     </section>
   );

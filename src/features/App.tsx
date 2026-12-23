@@ -1,4 +1,4 @@
-import { Match, Show, Switch } from "solid-js";
+import { Match, onCleanup, Show, Switch } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { I18nProvider, type Translator } from "@hostry/ui-kit";
 import type { Session } from "@hostry/client-core";
@@ -51,7 +51,7 @@ function Screen(): JSX.Element {
         <Held />
       </Match>
       <Match when={v().id === "bills"}>
-        <Bills />
+        <Bills billId={(v() as { billId?: string }).billId} />
       </Match>
       <Match when={v().id === "credit"}>
         <Credit billId={(v() as { billId: string }).billId} />
@@ -102,6 +102,12 @@ function Screen(): JSX.Element {
  */
 export function App(props: { runtime: Runtime; translator: Translator; session?: Session }): JSX.Element {
   const app = createApp(props.runtime, props.translator.t, props.session ? { session: props.session } : {});
+  // F2 to F9 belong to the app on every screen, so F5 never reloads the page (RS section 0 keyboard map).
+  const ownFKeys = (e: KeyboardEvent) => {
+    if (/^F[2-9]$/.test(e.key)) e.preventDefault();
+  };
+  document.addEventListener("keydown", ownFKeys);
+  onCleanup(() => document.removeEventListener("keydown", ownFKeys));
   return (
     <I18nProvider value={props.translator}>
       <AppProvider value={app}>

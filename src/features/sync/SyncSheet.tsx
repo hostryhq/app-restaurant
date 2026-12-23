@@ -3,7 +3,7 @@ import type { JSX } from "@solidjs/web";
 import { Button, CheckRow, formatIst, StatTile } from "@hostry/ui-kit";
 import type { OpRow } from "../../domain/rows";
 import { useApp } from "../app-state";
-import { BackButton } from "../common";
+import { ScreenHeader } from "../common";
 
 /**
  * RS23: sync status. Hub, cloud, last sync, oldest pending, failed prints. The two switches below drive the simulated
@@ -18,8 +18,7 @@ export function SyncSheet(): JSX.Element {
   const cloud = () => (s(), sim?.cloudUp() ?? false);
   return (
     <section data-testid="sync-screen">
-      <BackButton />
-      <h1>{app.t("sync.title")}</h1>
+      <ScreenHeader title={app.t("sync.title")} />
       <StatTile label={app.t("sync.state")} value={app.t(`sync.state.${s().state}`)} data-testid="sync-state" />
       <StatTile label={app.t("sync.pending")} value={String(s().pendingOps)} data-testid="sync-pending" />
       <StatTile label={app.t("sync.athub")} value={String(s().atHubOps)} data-testid="sync-athub" />

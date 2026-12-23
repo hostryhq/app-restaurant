@@ -60,7 +60,7 @@ export function Floor(): JSX.Element {
               <TableTile
                 name={v.table.name}
                 state={v.state}
-                meta={v.billRequested ? app.t("floor.billrequested") : v.state === "free" ? app.t("floor.state.free") : `${app.t(`floor.state.${v.state}`)} - ${app.t("floor.min", { n: v.minutes })}`}
+                {...(v.billRequested ? { meta: app.t("floor.billrequested") } : v.state !== "free" && v.minutes >= 1 ? { meta: app.t("floor.min", { n: v.minutes }) } : {})}
                 {...(v.checks.length ? { totalPaise: v.checks.reduce((s, c) => s + (totals(app, c.id)?.total ?? 0), 0) } : {})}
                 data-testid={`table-${v.table.name}`}
                 onSelect={() => app.go({ id: "order", tableId: (v.table as DiningTable).id })}

@@ -1,11 +1,11 @@
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { Button, Dialog, Input, parseRupeesToPaise, ReasonChips, SegmentedControl } from "@hostry/ui-kit";
+import { Button, Dialog, formatBasisPoints, formatMoney, Input, parseRupeesToPaise, ReasonChips, SegmentedControl } from "@hostry/ui-kit";
 import { percentToBp } from "../../domain/discount";
 import type { Check, ReasonCode } from "../../domain/rows";
-import { applyDiscount, compBinding, compLine, discountBinding, discountDecision, removeServiceCharge } from "../../data/trading";
+import { applyDiscount, compBinding, compLine, discountBinding, discountDecision, discountEffect, removeServiceCharge } from "../../data/trading";
 import { settingsFrom } from "../../data/context";
-import { linesOf } from "../selectors";
+import { billName, linesOf } from "../selectors";
 import { useApp } from "../app-state";
 
 /**
@@ -35,11 +35,16 @@ export function DiscountSheet(props: { checkId: string; open: boolean; onClose: 
   );
 
   // Comp needs `bill.line.comp` (own PIN) or a manager's approval, and a reason from the discount list.
+  /** "Discount 30% (-₹96.00) on T4": the percent and the rupee effect, whichever was typed (UX-32). */
+  const summary = (v: number) => {
+    const e = discountEffect((x) => app.snap().list(x), app.rt.ctx.outletId, props.checkId, kind(), v, app.nowMs());
+    return app.t("approval.summary.discount", { pct: formatBasisPoints(e.bp), amount: formatMoney(e.amountPaise), bill: billName(app, props.checkId) });
+  };
   const comp = async (lineId: string) => {
     const r = reason();
     if (!r) return;
     // The approval binds the line being comped and the fields the op records (api-specs bill.line.comp binds).
-    const proof = await app.askProof({ ...compBinding(lineId, r), title: app.t("discount.comp.title") });
+    const proof = await app.askProof({ ...compBinding(lineId, r), title: app.t("discount.comp.title"), summary: app.t("approval.summary.comp", { item: linesOf(app, props.checkId).find((l) => l.id === lineId)?.name ?? "" }) });
     if (!proof.ok) return;
     const ok = await app.run(() => compLine(app.rt.ctx, { lineId, reasonCodeId: r, ...(proof.approvalId ? { approvalId: proof.approvalId } : {}) }));
     if (ok) props.onClose();
@@ -55,7 +60,7 @@ export function DiscountSheet(props: { checkId: string; open: boolean; onClose: 
       const proof = await app.askProof({
         ...discountBinding(props.checkId, kind(), v, r),
         title: app.t("discount.title"),
-        summary: app.t("discount.summary", { value: text() }),
+        summary: summary(v),
       });
       if (!proof.ok) return;
       approvalId = proof.approvalId;
@@ -81,7 +86,7 @@ export function DiscountSheet(props: { checkId: string; open: boolean; onClose: 
         <Show when={decision() === "ask_manager" || decision() === "own_pin"}>
           <p data-testid="discount-overlimit">{app.t("discount.overlimit")}</p>
         </Show>
-        <Button data-testid="discount-apply" disabled={value() === undefined || !reason()} onClick={() => void apply()}>
+        <Button variant="primary" data-testid="discount-apply" disabled={value() === undefined || !reason()} onClick={() => void apply()}>
           {decision() === "ask_manager" ? app.t("discount.ask") : app.t("discount.apply")}
         </Button>
         <h3>{app.t("discount.comp.title")}</h3>

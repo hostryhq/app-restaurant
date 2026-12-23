@@ -6,7 +6,7 @@ import { menuFrom } from "../../data/context";
 import { bookEntry } from "../../data/trading";
 import type { Item } from "../../domain/rows";
 import { useApp } from "../app-state";
-import { BackButton, Empty } from "../common";
+import { Empty, ScreenHeader } from "../common";
 
 /**
  * RS31: blackout tools. Late tickets are KOTs that arrived after the kitchen was already told by hand, or are older than 15
@@ -38,8 +38,7 @@ export function Late(): JSX.Element {
 
   return (
     <section data-testid="late-screen">
-      <BackButton />
-      <h1>{app.t("late.title")}</h1>
+      <ScreenHeader title={app.t("late.title")} />
       <Show when={app.late().length > 0} fallback={<Empty text={app.t("late.empty")} testid="late-empty" />}>
         <For each={app.late()}>
           {(t) => (
@@ -68,7 +67,7 @@ export function Late(): JSX.Element {
         <Input label={app.t("late.book.date")} value={date()} data-testid="book-date" onInput={(e) => setDate(e.currentTarget.value)} />
         <AmountField label={app.t("late.book.total")} valuePaise={total()} onChange={setTotal} data-testid="book-total" />
         <For each={items()}>{(i) => <Stepper label={i.name_en} value={qty()[i.id] ?? 0} min={0} max={99} onChange={(n) => setQty({ ...qty(), [i.id]: n })} data-testid={`book-qty-${i.code}`} />}</For>
-        <Button data-testid="book-save" onClick={save}>
+        <Button variant="primary" data-testid="book-save" onClick={save}>
           {app.t("late.book.save")}
         </Button>
       </Show>

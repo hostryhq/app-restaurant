@@ -29,15 +29,16 @@ describe("catalogue (no string is hard-coded, keys only)", () => {
       "sync.state": ["synced", "pending", "offline", "conflict"],
       "sync.upstream": ["hub", "cloud", "none"],
       "settings.number_at": ["settle", "print"],
-      "shiftclose": ["cash_in", "cash_out", "owner_cash_drop"],
+      "shiftclose": ["cash_in", "cash_out"],
+      "cash.reason": ["purchase", "owner", "float", "other"],
       keys: ["new_order", "search", "discount", "hold", "held", "pay", "exact_cash", "print", "lock", "help", "escape"],
       setup: ["menu", "tables", "rules", "stations", "printer", "business_day"],
-      settings: ["discount_limit", "number_at", "round_off", "service_charge", "packing"],
+      settings: ["discount_limit", "number_at", "round_off", "service_charge", "packing", "printers", "stations", "idle_lock", "fallback", "tax", "fssai", "staff", "plan", "access"],
       // error codes of the trading actions, the document functions (client-core documents), the catalogue and the tax engine
       error: [
         "permission", "generic", "no_open_day", "no_open_shift", "not_found", "not_open", "nothing_to_send", "bad_gstin", "payment_short", "approval_needed", "approval_expired", "day_blocked", "refused",
         "empty_check", "check_not_open", "discount_over_limit", "payment_exceeds_total", "no_rule_set", "no_rules_for_context", "credit_exceeds_original", "nothing_to_credit", "not_a_manual_book", "book_number_invalid", "wrong_financial_year",
-        "item_unavailable", "modifier_min", "modifier_max", "unknown_item", "no_price", "variant_required", "invalid_qty",
+        "station_name_taken", "item_unavailable", "modifier_min", "modifier_max", "unknown_item", "no_price", "variant_required", "invalid_qty",
       ],
     };
     const unresolved: string[] = [];

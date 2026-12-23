@@ -69,6 +69,7 @@ export function ItemSheet(props: { itemId: string | undefined; onClose: () => vo
         </p>
       </Show>
       <Button
+        variant="primary"
         data-testid="item-add"
         disabled={missing() !== undefined}
         onClick={() =>

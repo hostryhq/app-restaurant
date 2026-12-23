@@ -1,5 +1,6 @@
 import {
   billMutations,
+  compareStamp,
   computeCheck,
   creditNoteMutations,
   finalizeBill,
@@ -36,6 +37,7 @@ import {
 import { decideDiscount, effectiveBp, type DiscountDecision } from "../../domain/discount";
 import { liveQty, toBillable, toHeader } from "../../domain/lines";
 import type { Check, CheckPresent, OrderLine, OrderLineCancel, OpRow, Shift } from "../../domain/rows";
+import { occupancyInput, seatingGroups } from "../../domain/table-state";
 import { billingContextFrom, settingsFrom } from "../context";
 import { BILL_PRINTER } from "./bill-printer";
 import { checkOf, depsFor, holds, liveLines, need, requireDay, TradingError, isoNow, type ListFn, type TradingCtx } from "./ctx";
@@ -94,8 +96,19 @@ export function openShift(list: ListFn): Shift | undefined {
   return (list("shift") as Shift[]).find((s) => s.status === "open");
 }
 
-function discountApproved(list: ListFn, checkId: string): boolean {
-  return (list("_op") as OpRow[]).some((o) => o.intent === "bill.discount.over_limit" && o.muts.some((m) => m.e === "check" && m.id === checkId));
+/**
+ * An over-limit approval covers exactly the discount it approved (ADR-0014 A3): the check's latest discount op must be that
+ * one, with the kind and value the check holds now. Removing or replacing the discount ends it.
+ */
+function discountApproved(list: ListFn, check: Check): boolean {
+  const ofCheck = (o: OpRow) => o.muts.find((m) => m.e === "check" && m.id === check.id);
+  const last = (list("_op") as OpRow[])
+    .filter((o) => (o.intent === "bill.discount.apply" || o.intent === "bill.discount.over_limit") && ofCheck(o))
+    .sort((a, b) => compareStamp(a.hlc, a.origin, b.hlc, b.origin))
+    .at(-1);
+  if (last?.intent !== "bill.discount.over_limit") return false;
+  const f = ofCheck(last)?.f;
+  return f?.discount_kind === check.discount_kind && f?.discount_value === check.discount_value;
 }
 
 // ---- Present, bill please ----------------------------------------------------------------------------------------
@@ -145,13 +158,16 @@ export async function present(ctx: TradingCtx, checkId: string, mode: "printed" 
 
 export const validGstin = (g: string): boolean => GSTIN_RE.test(g.trim().toUpperCase());
 
-export async function setCustomer(ctx: TradingCtx, checkId: string, c: { name?: string; gstin?: string }): Promise<void> {
+export async function setCustomer(ctx: TradingCtx, checkId: string, c: { name?: string; phone?: string; gstin?: string }): Promise<void> {
   need(ctx, "bill.customer_details.edit");
   if (c.gstin && !validGstin(c.gstin)) throw new TradingError("bad_gstin");
+  // An empty GSTIN clears a stored one: a bill must not be numbered with a GSTIN that was taken off.
+  const gstin = c.gstin?.trim().toUpperCase();
+  const stored = checkOf((e) => ctx.data.snapshot().list(e), checkId).customer_gstin;
   await ctx.data.write({
     intent: "bill.customer_details.edit",
     // customer_name and customer_gstin are pii fields of `check`: the engine moves them out of the op body by schema.
-    build: () => [{ e: "check", id: checkId, k: "set", f: { ...(c.name !== undefined ? { customer_name: c.name } : {}), ...(c.gstin ? { customer_gstin: c.gstin.trim().toUpperCase() } : {}) } }],
+    build: () => [{ e: "check", id: checkId, k: "set", f: { ...(c.name !== undefined ? { customer_name: c.name } : {}), ...(c.phone !== undefined ? { customer_phone: c.phone } : {}), ...(gstin || (gstin === "" && stored) ? { customer_gstin: gstin } : {}) } }],
   });
 }
 
@@ -169,6 +185,14 @@ export function discountDecision(ctx: TradingCtx, checkId: string, kind: "percen
   return decideDiscount({ bp, limitBp: settingsFrom(list).discount_limit_bp, canApply: holds(ctx, "bill.discount.apply"), canOverLimit: holds(ctx, "bill.discount.over_limit") });
 }
 
+/** What a bill discount takes off the check as its lines stand now: the figures an approver is shown (UX-32). */
+export function discountEffect(list: ListFn, outletId: string, checkId: string, kind: "percent" | "amount", value: number, nowMs: number): { amountPaise: number; bp: number } {
+  const r = previewCheck(list, outletId, checkId, nowMs)?.c.result;
+  const base = r ? r.gross_paise - r.line_discount_paise : 0;
+  const amountPaise = kind === "percent" ? Math.round((base * value) / 10_000) : Math.min(value, base);
+  return { amountPaise, bp: kind === "percent" ? value : base ? Math.round((amountPaise * 10_000) / base) : 0 };
+}
+
 /**
  * Bill-level discount (RM-D1). Within the limit it needs `bill.discount.apply`; above it, `bill.discount.over_limit` (own PIN
  * proof) or a manager's approval id. A billed check is not editable: use a credit note or Re-bill (AC 109).
@@ -181,12 +205,24 @@ export async function applyDiscount(ctx: TradingCtx, o: { checkId: string; kind:
   const over = decision === "own_pin" || decision === "ask_manager" || decision === "comp";
   if (decision === "ask_manager" && !o.approvalId) throw new TradingError("approval_needed", "bill.discount.over_limit");
   need(ctx, over ? "bill.discount.over_limit" : "bill.discount.apply", o.approvalId);
+  const snap = ctx.data.snapshot();
+  const approved = over && o.approvalId ? discountEffect((e) => snap.list(e), ctx.outletId, o.checkId, o.kind, o.value, ctx.now()) : undefined;
   await ctx.data.write({
     intent: over ? "bill.discount.over_limit" : "bill.discount.apply",
     ...(o.approvalId ? { approval: o.approvalId } : {}),
     build: () => [{ e: "check", id: o.checkId, k: "set", f: { discount_kind: o.kind, discount_value: o.value, discount_reason_code_id: o.reasonCodeId } }],
   });
+  // The rupee effect of a percent approval is not in the synced record (it binds kind and value), and the bill can change
+  // afterwards: keep what was approved on the device that took the approval (R2-2).
+  if (approved) await ctx.data.putLocal(`discount-approved-${o.approvalId}`, { kind: "discount_approved", approval_id: o.approvalId, amount_paise: approved.amountPaise, bp: approved.bp });
   return decision;
+}
+
+/** Take the bill discount off again (RS13 totals block): a zero discount under `bill.discount.apply`. */
+export async function removeDiscount(ctx: TradingCtx, checkId: string): Promise<void> {
+  need(ctx, "bill.discount.apply");
+  if (checkOf((e) => ctx.data.snapshot().list(e), checkId).status !== "open") throw new TradingError("not_open", checkId);
+  await ctx.data.write({ intent: "bill.discount.apply", build: () => [{ e: "check", id: checkId, k: "set", f: { discount_kind: "percent", discount_value: 0 } }] });
 }
 
 /** Comp a line (RM-D3): needs `bill.line.comp` or a manager's approval. */
@@ -217,7 +253,8 @@ export async function settle(ctx: TradingCtx, checkId: string, o: { payments: Pa
   requireDay(list0);
   if (o.customerGstin && !validGstin(o.customerGstin)) throw new TradingError("bad_gstin");
 
-  if (check0.order_type !== "dine_in") {
+  // "Already served, bill only" (RM-O29) never creates a kitchen ticket.
+  if (check0.order_type !== "dine_in" && !check0.served_only) {
     const drafts = snap0.list<OrderLine>("order_line").filter((l) => l.check_id === checkId && l.state === "draft" && liveQty(l, snap0.list<OrderLineCancel>("order_line_cancel")) > 0);
     if (drafts.length) await sendKot(ctx, checkId);
   }
@@ -227,7 +264,7 @@ export async function settle(ctx: TradingCtx, checkId: string, o: { payments: Pa
   let result!: { number: string; total: number };
   // Read before the write, from the snapshot: inside the engine's transaction the op log is not a table, and the waiter of a
   // check is provenance the snapshot adds from the op log.
-  const approved = discountApproved(list0, checkId);
+  const approved = discountApproved(list0, check0);
   await ctx.data.write({
     intent: "bill.finalize",
     build: (b) => {
@@ -245,9 +282,22 @@ export async function settle(ctx: TradingCtx, checkId: string, o: { payments: Pa
     },
   });
   const change = o.payments.reduce((s, p) => s + (p.change_paise ?? 0), 0);
+  await closeSettledSeating(ctx, check0.seating_id);
   await printBill(ctx, billId);
   if (usesCash) await ctx.print.openDrawer().catch(() => undefined);
   return { billId, number: result.number, totalPaise: result.total, changePaise: change };
+}
+
+/**
+ * RM-O15: the seating closes once no open check on it holds lines and every bill on it is paid or credited. Recorded by the
+ * device that took the last payment, when its member may (seating.close). The floor does not depend on it: occupancy is
+ * derived from the checks (`seatingGroups`).
+ */
+async function closeSettledSeating(ctx: TradingCtx, seatingId: string | undefined): Promise<void> {
+  if (!seatingId || !holds(ctx, "order.edit")) return;
+  const group = seatingGroups(occupancyInput((e) => ctx.data.snapshot().list(e))).find((g) => g.ids.includes(seatingId));
+  if (!group || group.seating.status === "closed" || group.live || group.owed) return;
+  await ctx.data.write({ intent: "seating.close", build: () => [{ e: "seating", id: group.seating.id, k: "rank", f: { status: "closed" } }] });
 }
 
 /** Prints (or reprints, as a numbered DUPLICATE with a copy count) a bill. Never throws on a printer fault. */
@@ -300,6 +350,8 @@ export async function recordPayment(ctx: TradingCtx, billId: string, payments: P
         f: { bill_id: billId, target_kind: "bill", tender: p.tender, amount_paise: p.amount_paise, ...(p.tendered_paise !== undefined ? { tendered_paise: p.tendered_paise } : {}), ...(p.change_paise !== undefined ? { change_paise: p.change_paise } : {}), ...(p.reference ? { reference: p.reference } : {}), business_date: requireDay(b.list) },
       })),
   });
+  const check = (ctx.data.snapshot().list("check") as unknown as Check[]).find((c) => c.id === o.bill.check_id);
+  await closeSettledSeating(ctx, check?.seating_id);
   if (payments.some((p) => p.tender === "cash")) await ctx.print.openDrawer().catch(() => undefined);
 }
 

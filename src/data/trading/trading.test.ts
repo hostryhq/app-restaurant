@@ -41,7 +41,8 @@ describe("order entry, KOT and settle", () => {
     const r = await T.settle(w.rt.ctx, checkId, { payments: [{ tender: "cash", amount_paise: total, tendered_paise: 20000, change_paise: 20000 - total }] });
     expect(r.number).toBe("A07/2627/000001");
     expect(rows<Check>(w.rt, "check")[0]?.status).toBe("billed");
-    expect(rows<{ status: string }>(w.rt, "seating")[0]?.status).toBe("billed");
+    // Paid in full, so the seating closes and the table is free (RM-O15).
+    expect(rows<{ status: string }>(w.rt, "seating")[0]?.status).toBe("closed");
     expect(w.rt.fakes.drawer.opened).toBe(1);
     expect(w.rt.fakes.bill.printed.length).toBe(1);
 

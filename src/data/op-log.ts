@@ -53,7 +53,9 @@ export class OpLog {
         own,
         // An op from another device reached this one through the hub or the cloud; which one is not known here.
         delivery: own ? this.engine.delivery(op.seq, stream) : "at_hub",
-        muts: op.muts.map((m) => ({ e: m.e, id: m.id, k: m.k })),
+        hlc: op.hlc,
+        // Field values are kept only for a check's discount: what an over-limit approval is judged against.
+        muts: op.muts.map((m) => ({ e: m.e, id: m.id, k: m.k, ...(m.e === "check" && m.f && "discount_value" in m.f ? { f: m.f } : {}) })),
         ...(op.approval ? { approval: op.approval } : {}),
         ...(op.doc ? { doc: op.doc } : {}),
       });

@@ -14,6 +14,8 @@ Needs Node 22 and pnpm 12. The app links two sibling folders, so check them out 
 ../client-core   branch feat/phase2-integration  (pnpm install && pnpm build; domain, printing and the sync engine)
 pnpm install
 pnpm dev                    # http://localhost:5173  (?device=pos | waiter | kds)
+
+Demo and dev builds also take `?pseudo=1`: every label is 40% longer, to check layouts before Tamil and Malayalam exist.
 pnpm lint && pnpm typecheck && pnpm test && pnpm build
 ```
 

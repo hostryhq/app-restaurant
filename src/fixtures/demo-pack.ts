@@ -40,6 +40,7 @@ const MANAGER = [
   "shift.close.any",
   "bill.manual_entry",
   "report.view",
+  "kds.view",
 ];
 
 export const ROLE_PERMS: Record<string, string[]> = {
@@ -47,7 +48,7 @@ export const ROLE_PERMS: Record<string, string[]> = {
   cashier: CASHIER,
   manager: MANAGER,
   owner: ["*"],
-  kitchen: ["kds.bump", "menu.availability.set"],
+  kitchen: ["kds.view", "kds.bump", "menu.availability.set"],
 };
 
 export type DemoMember = { memberId: string; displayName: string; role: string; pin: string; pinV?: number };

@@ -1,23 +1,20 @@
 import { describe, expect, it } from "vitest";
-import { floorView } from "../../domain/table-state";
-import type { Check, DiningTable, OrderLine, OrderLineCancel, Seating, SeatingMerge, SeatingMove } from "../../domain/rows";
+import { floorView, occupancyInput } from "../../domain/table-state";
+import type { Check, DiningTable, OrderLine, OrderLineCancel, Seating, SeatingMove } from "../../domain/rows";
 import { linesOfCheck } from "../../domain/lines";
 import { rows, world } from "../../test/world";
 import * as T from "./index";
 
-const checksOf = (w: Awaited<ReturnType<typeof world>>) => rows<Check>(w.rt, "check");
 const liveLines = (w: Awaited<ReturnType<typeof world>>, checkId: string) => linesOfCheck(checkId, rows<OrderLine>(w.rt, "order_line"), rows<OrderLineCancel>(w.rt, "order_line_cancel"));
 const view = (w: Awaited<ReturnType<typeof world>>) =>
   floorView({
     tables: rows<DiningTable>(w.rt, "dining_table"),
-    seatings: rows<Seating>(w.rt, "seating"),
-    checks: checksOf(w).filter((c) => !rows<{ check_id: string }>(w.rt, "check_cancel").some((x) => x.check_id === c.id)),
+    ...occupancyInput((e) => rows(w.rt, e)),
     presents: [],
     requests: [],
     kots: [],
     kotLines: [],
     moves: rows<SeatingMove>(w.rt, "seating_move"),
-    merges: rows<SeatingMerge>(w.rt, "seating_merge"),
     nowMs: w.clock.now(),
   });
 

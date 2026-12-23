@@ -43,10 +43,11 @@ export function Shell(props: { children?: JSX.Element }): JSX.Element {
   const modes = createMemo<ModeItem[]>(() => {
     const m: ModeItem[] = [];
     const starting = app.tradingStanding().startNew;
-    if (starting && app.rt.deviceKind !== "kds" && app.can("order.create")) m.push({ id: "tables", label: app.t("mode.tables") });
-    if (starting && app.rt.deviceKind === "pos" && app.can("order.create")) m.push({ id: "counter", label: app.t("mode.counter") });
-    if (app.can("kds.bump") && app.feature(FEATURE.kds)) m.push({ id: "kitchen", label: app.t("mode.kitchen") });
-    if (app.can("report.view") || app.can("*")) m.push({ id: "owner", label: app.t("mode.owner") });
+    if (starting && app.modeAllowed("tables")) m.push({ id: "tables", label: app.t("mode.tables") });
+    if (starting && app.modeAllowed("counter")) m.push({ id: "counter", label: app.t("mode.counter") });
+    // Kitchen mode: the KDS device, and members holding kds.view (never a cashier or waiter) (UX-17).
+    if ((app.rt.deviceKind === "kds" || app.modeAllowed("kitchen")) && app.feature(FEATURE.kds)) m.push({ id: "kitchen", label: app.t("mode.kitchen") });
+    if (app.modeAllowed("owner")) m.push({ id: "owner", label: app.t("mode.owner") });
     return m;
   });
 
@@ -103,13 +104,13 @@ export function Shell(props: { children?: JSX.Element }): JSX.Element {
           </Show>
         </div>
       }
+      nav={
+        <Show when={modes().length > 1 && app.view().id !== "tender"}>
+          <ModeBar label={app.t("mode.label")} modes={modes()} selected={app.mode()} onSelect={(id) => app.setMode(id as Mode)} data-testid="mode-bar" />
+        </Show>
+      }
     >
       {props.children}
-      <Show when={modes().length > 1}>
-        <nav class="app-modebar">
-          <ModeBar label={app.t("mode.label")} modes={modes()} selected={app.mode()} onSelect={(id) => app.setMode(id as Mode)} data-testid="mode-bar" />
-        </nav>
-      </Show>
       <ProofHost />
       <ToastRegion />
     </AppShell>

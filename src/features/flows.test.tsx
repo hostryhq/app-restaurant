@@ -96,7 +96,7 @@ describe("tap and keystroke budgets (docs/design section 3)", () => {
     await ui.tap(`bill-request-${checkId}`);
     await until(() => queryById("present"));
     await ui.tap("present");
-    await ui.tap("pay");
+    await ui.tap("prebill-pay");
     await ui.tap("tender-exact");
     await until(() => expect(rows<Bill>(ui.rt, "bill")).toHaveLength(1));
     expect(ui.taps()).toBe(TAP_BUDGET.presentThenExact);

@@ -5,7 +5,7 @@ import { AmountField, Button, formatMoney, Input, LineSelectList, ReasonChips, S
 import type { ReasonCode } from "../../domain/rows";
 import { creditAndReopen, creditNote, creditNoteBinding, loadOriginal, paidOf, paymentsOf, planRebill, previouslyCredited, rebillBill, rebillBinding, type RebillPlan, refundBinding, refundPayment, validGstin } from "../../data/trading";
 import { useApp } from "../app-state";
-import { BackButton } from "../common";
+import { ScreenHeader } from "../common";
 
 /**
  * RS19: credit note (chosen lines or the whole bill) or Re-bill (credit note and replacement bill in one op, for example to add
@@ -100,8 +100,7 @@ export function Credit(props: { billId: string }): JSX.Element {
 
   return (
     <section data-testid="credit-screen">
-      <BackButton />
-      <h1>{original().bill.number}</h1>
+      <ScreenHeader title={original().bill.number} />
       <SegmentedControl
         label={app.t("credit.mode")}
         options={[
@@ -142,7 +141,7 @@ export function Credit(props: { billId: string }): JSX.Element {
         <p data-testid="refund-usecredit">{app.t("credit.refund.usecredit")}</p>
       </Show>
       <ReasonChips label={app.t("credit.reason")} reasons={reasons()} selected={reason()} onSelect={setReason} />
-      <Button data-testid="credit-submit" disabled={!reason() || (mode() === "rebill" && gstinBad()) || (mode() === "refund" && (!payment() || refundPaise() < 1))} onClick={() => void submit()}>
+      <Button variant="danger" data-testid="credit-submit" disabled={!reason() || (mode() === "rebill" && gstinBad()) || (mode() === "refund" && (!payment() || refundPaise() < 1))} onClick={() => void submit()}>
         {app.t({ credit: "credit.submit", rebill: "credit.rebill.submit", reopen: "credit.reopen.submit", refund: "credit.refund.submit" }[mode()])}
       </Button>
     </section>

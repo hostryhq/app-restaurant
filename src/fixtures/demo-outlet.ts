@@ -111,7 +111,7 @@ export function demoRows(outletId: string = DEMO_OUTLET_ID): Seeded {
     station: [
       r("st-kitchen", { code: "KITCHEN", name: "Kitchen", output: "both", language: "en", printer_id: "prn-kitchen" }),
       r("st-bar", { code: "BAR", name: "Bar", output: "kds", language: "en" }),
-      r("st-default", { code: "DEFAULT", name: "Kitchen", output: "both", language: "en", printer_id: "prn-kitchen" }),
+      r("st-default", { code: "DEFAULT", name: "General", output: "both", language: "en", printer_id: "prn-kitchen" }),
     ],
     reason_code: [
       r("rc-cancel-mind", { purpose: "cancel", label_key: "reason.cancel.mind", active: true }),

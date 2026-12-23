@@ -30,7 +30,7 @@ export const DEFAULT_SETTINGS: BillingSettings = {
   discount_limit_bp: 1000,
 };
 
-export type OutletSettings = BillingSettings & { shift_required: boolean; manual_entry_max_days_back: number; day_cutoff_minutes: number; rebill_allowance_per_shift: number; comp_allowance_paise: number; open_item_limit_paise: number };
+export type OutletSettings = BillingSettings & { shift_required: boolean; manual_entry_max_days_back: number; day_cutoff_minutes: number; rebill_allowance_per_shift: number; comp_allowance_paise: number; open_item_limit_paise: number; served_default_counter: boolean };
 
 export function settingsFrom(list: ListFn): OutletSettings {
   const b = (list("billing_settings")[0] ?? {}) as Partial<OutletSettings>;
@@ -43,6 +43,7 @@ export function settingsFrom(list: ListFn): OutletSettings {
     rebill_allowance_per_shift: b.rebill_allowance_per_shift ?? 3,
     comp_allowance_paise: b.comp_allowance_paise ?? 50_000,
     open_item_limit_paise: b.open_item_limit_paise ?? 50_000,
+    served_default_counter: b.served_default_counter ?? false,
   };
 }
 

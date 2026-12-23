@@ -2,7 +2,7 @@ import { For, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { PrintJobRow } from "@hostry/ui-kit";
 import { useApp } from "../app-state";
-import { BackButton, Empty } from "../common";
+import { Empty, ScreenHeader } from "../common";
 
 /** RS17: every job still waiting for paper, with its state and a one-tap retry. A failed print is never invisible (AC 124, 125). */
 export function PrintQueue(): JSX.Element {
@@ -13,8 +13,7 @@ export function PrintQueue(): JSX.Element {
   };
   return (
     <section data-testid="print-screen">
-      <BackButton />
-      <h1>{app.t("print.title")}</h1>
+      <ScreenHeader title={app.t("print.title")} />
       <Show when={app.jobs().length > 0} fallback={<Empty text={app.t("print.empty")} testid="print-empty" />}>
         <ul class="app-list">
           <For each={app.jobs()}>
