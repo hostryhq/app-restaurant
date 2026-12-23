@@ -1,6 +1,7 @@
 import { businessDayId, dateToOpen, type LineSelection, type Mutation } from "@hostry/client-core";
 import { matchingDraft, liveQty } from "../../domain/lines";
-import type { BusinessDay, Check, Order, OrderLine, OrderLineCancel, Seating } from "../../domain/rows";
+import type { BusinessDay, Check, Order, OrderLine, OrderLineCancel, SeatingMove } from "../../domain/rows";
+import { effectiveTableId, occupancyInput, seatingGroups, type SeatingGroup } from "../../domain/table-state";
 import { menuFrom } from "../context";
 import { need, requireDay, TradingError, type ListFn, type TradingCtx } from "./ctx";
 
@@ -29,8 +30,10 @@ export function orderIdOf(list: ListFn, check: Check): string | undefined {
   return orders.find((o) => !o.seating_id && o.token_no === check.token_no && o.business_date === check.business_date)?.id;
 }
 
-export function openSeatingOf(list: ListFn, tableId: string): Seating | undefined {
-  return (list("seating") as Seating[]).find((s) => s.table_id === tableId && s.status !== "closed");
+/** The seating that occupies a table now: the same rule as the floor tile. */
+export function openSeatingOf(list: ListFn, tableId: string): SeatingGroup | undefined {
+  const moves = list("seating_move") as SeatingMove[];
+  return seatingGroups(occupancyInput(list)).find((g) => g.occupied && effectiveTableId(g.seating, moves) === tableId);
 }
 
 /** Open seating and its first open check for a table; created together on the first item (AC 39). */
@@ -40,14 +43,15 @@ export async function openTableCheck(ctx: TradingCtx, tableId: string): Promise<
   const snap = () => ctx.data.snapshot();
   const existing = openSeatingOf((e) => snap().list(e), tableId);
   if (existing) {
-    const c = snap().list<Check>("check").find((x) => x.seating_id === existing.id && x.status === "open");
-    if (c) return { seatingId: existing.id, checkId: c.id };
+    const seatingId = existing.seating.id;
+    const c = existing.checks.find((x) => x.status === "open");
+    if (c) return { seatingId, checkId: c.id };
     const checkId = ctx.newId();
     await ctx.data.write({
       intent: "check.create",
-      build: () => [{ e: "check", id: checkId, k: "insert", f: { seating_id: existing.id, order_type: "dine_in", business_date: date, status: "open" } }],
+      build: () => [{ e: "check", id: checkId, k: "insert", f: { seating_id: seatingId, order_type: "dine_in", business_date: date, status: "open" } }],
     });
-    return { seatingId: existing.id, checkId };
+    return { seatingId, checkId };
   }
   const seatingId = ctx.newId();
   const checkId = ctx.newId();
@@ -146,9 +150,7 @@ export async function removeDraft(ctx: TradingCtx, lineId: string): Promise<void
 export async function freeTable(ctx: TradingCtx, seatingId: string): Promise<void> {
   need(ctx, "order.edit");
   const snap = ctx.data.snapshot();
-  const cancels = snap.list<OrderLineCancel>("order_line_cancel");
-  const checks = snap.list<Check>("check").filter((c) => c.seating_id === seatingId && c.status === "open");
-  const hasLines = checks.some((c) => snap.list<OrderLine>("order_line").some((l) => l.check_id === c.id && liveQty(l, cancels) > 0));
-  if (hasLines) throw new TradingError("refused", "table has lines");
+  const group = seatingGroups(occupancyInput((e) => snap.list(e))).find((g) => g.ids.includes(seatingId));
+  if (group?.live || group?.owed) throw new TradingError("refused", "table has lines");
   await ctx.data.write({ intent: "seating.close", build: () => [{ e: "seating", id: seatingId, k: "rank", f: { status: "closed" } }] });
 }

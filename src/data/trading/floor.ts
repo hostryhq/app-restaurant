@@ -2,7 +2,7 @@ import { availabilitySpec, type Mutation } from "@hostry/client-core";
 import { liveQty } from "../../domain/lines";
 import type { Check, OrderLine, OrderLineCancel, Seating } from "../../domain/rows";
 import { need, requireDay, TradingError, type ListFn, type TradingCtx } from "./ctx";
-import { openTableCheck, orderIdOf } from "./orders";
+import { openSeatingOf, openTableCheck, orderIdOf } from "./orders";
 import { printKot } from "./kitchen";
 
 /** Quantities chosen per line (RS10): the whole line, or part of its quantity (thousandths). */
@@ -106,7 +106,8 @@ export async function moveTable(ctx: TradingCtx, seatingId: string, toTableId: s
   const snap = ctx.data.snapshot();
   const s = snap.get<Seating>("seating", seatingId);
   if (!s) throw new TradingError("not_found", seatingId);
-  const occupied = snap.list<Seating>("seating").some((x) => x.status !== "closed" && x.id !== seatingId && x.table_id === toTableId);
+  const there = openSeatingOf((e) => snap.list(e), toTableId);
+  const occupied = there !== undefined && !there.ids.includes(seatingId);
   if (occupied) throw new TradingError("refused", "table occupied: merge instead");
   await ctx.data.write({ intent: "order.table.move", build: (b) => [{ e: "seating_move", id: b.newId(), k: "insert", f: { seating_id: seatingId, from_table_id: s.table_id, to_table_id: toTableId } }] });
 }

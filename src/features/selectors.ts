@@ -1,8 +1,8 @@
 import type { Computation } from "@hostry/client-core";
 import { formatBasisPoints, formatIst, type BreakdownRow } from "@hostry/ui-kit";
 import { linesOfCheck, lineTotalPaise } from "../domain/lines";
-import { floorView, effectiveTableId, type TableView } from "../domain/table-state";
-import type { BillRequest, Check, CheckPresent, DiningTable, Kot, KotLine, OpRow, OrderLine, OrderLineCancel, Seating, SeatingMerge, SeatingMove } from "../domain/rows";
+import { floorView, effectiveTableId, occupancyInput, type TableView } from "../domain/table-state";
+import type { BillRequest, Check, CheckPresent, DiningTable, Kot, KotLine, OpRow, OrderLine, OrderLineCancel, Seating, SeatingMove } from "../domain/rows";
 import { previewCheck } from "../data/trading/billing";
 import type { App } from "./app-state";
 
@@ -16,15 +16,13 @@ export function liveChecks(app: App): Check[] {
 export function floor(app: App): TableView[] {
   const snap = app.snap();
   return floorView({
+    ...occupancyInput((e) => snap.list(e)),
     tables: snap.list<DiningTable>("dining_table"),
-    seatings: snap.list<Seating>("seating"),
-    checks: liveChecks(app),
     presents: snap.list<CheckPresent>("check_present"),
     requests: snap.list<BillRequest>("bill_request"),
     kots: snap.list<Kot>("kot"),
     kotLines: snap.list<KotLine>("kot_line"),
     moves: snap.list<SeatingMove>("seating_move"),
-    merges: snap.list<SeatingMerge>("seating_merge"),
     nowMs: app.nowMs(),
   });
 }

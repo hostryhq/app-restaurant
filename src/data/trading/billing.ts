@@ -36,8 +36,8 @@ import {
 } from "@hostry/client-core";
 import { decideDiscount, effectiveBp, type DiscountDecision } from "../../domain/discount";
 import { liveQty, toBillable, toHeader } from "../../domain/lines";
-import type { Check, CheckPresent, OrderLine, OrderLineCancel, OpRow, Seating, SeatingMerge, Shift } from "../../domain/rows";
-import { mergeMap } from "../../domain/table-state";
+import type { Check, CheckPresent, OrderLine, OrderLineCancel, OpRow, Shift } from "../../domain/rows";
+import { occupancyInput, seatingGroups } from "../../domain/table-state";
 import { billingContextFrom, settingsFrom } from "../context";
 import { BILL_PRINTER } from "./bill-printer";
 import { checkOf, depsFor, holds, liveLines, need, requireDay, TradingError, isoNow, type ListFn, type TradingCtx } from "./ctx";
@@ -289,30 +289,15 @@ export async function settle(ctx: TradingCtx, checkId: string, o: { payments: Pa
 }
 
 /**
- * RM-O15: the seating closes, so the table is free, once no open check on it holds lines and every bill on it is paid or
- * credited. Recorded by the device that took the last payment, when its member may (seating.close).
+ * RM-O15: the seating closes once no open check on it holds lines and every bill on it is paid or credited. Recorded by the
+ * device that took the last payment, when its member may (seating.close). The floor does not depend on it: occupancy is
+ * derived from the checks (`seatingGroups`).
  */
 async function closeSettledSeating(ctx: TradingCtx, seatingId: string | undefined): Promise<void> {
   if (!seatingId || !holds(ctx, "order.edit")) return;
-  const snap = ctx.data.snapshot();
-  const list: ListFn = (e) => snap.list(e);
-  const merged = mergeMap(list("seating_merge") as unknown as SeatingMerge[]);
-  const kept = merged.get(seatingId) ?? seatingId;
-  if ((list("seating") as Seating[]).find((s) => s.id === kept)?.status === "closed") return;
-  const cancelled = new Set((list("check_cancel") as unknown as Array<{ check_id: string }>).map((c) => c.check_id));
-  const bills = list("bill") as unknown as BillRow[];
-  const notes = list("credit_note") as unknown as CreditNoteRow[];
-  const owed = (billId: string | undefined): boolean => {
-    const bill = bills.find((b) => b.id === billId);
-    if (!bill) return true;
-    const credited = notes.filter((n) => n.bill_id === bill.id).reduce((s, n) => s + n.total_paise, 0);
-    return paidOf(list, bill.id) + credited < bill.total_paise;
-  };
-  const due = (list("check") as Check[])
-    .filter((c) => c.seating_id !== undefined && (merged.get(c.seating_id) ?? c.seating_id) === kept && !cancelled.has(c.id))
-    .some((c) => (c.status === "open" ? liveLines(list, c.id).length > 0 : owed(c.bill_id)));
-  if (due) return;
-  await ctx.data.write({ intent: "seating.close", build: () => [{ e: "seating", id: kept, k: "rank", f: { status: "closed" } }] });
+  const group = seatingGroups(occupancyInput((e) => ctx.data.snapshot().list(e))).find((g) => g.ids.includes(seatingId));
+  if (!group || group.seating.status === "closed" || group.live || group.owed) return;
+  await ctx.data.write({ intent: "seating.close", build: () => [{ e: "seating", id: group.seating.id, k: "rank", f: { status: "closed" } }] });
 }
 
 /** Prints (or reprints, as a numbered DUPLICATE with a copy count) a bill. Never throws on a printer fault. */
